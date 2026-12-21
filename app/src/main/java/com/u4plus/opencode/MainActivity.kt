@@ -198,7 +198,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
         if (generating) return
         generating = true
         showStarting("正在准备运行环境…")
-        Thread {
+        Thread(Runnable {
             try {
                 if (!Installer.isBaseReady(this)) {
                     Installer.installBase(this) { status(it) }
@@ -286,7 +286,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             .setCancelable(false)
             .setPositiveButton("重置容器") { _, _ ->
                 showStarting("正在重置容器…")
-                Thread {
+                Thread(Runnable {
                     try {
                         Installer.resetContainer(this)
                         generating = false
@@ -388,7 +388,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             isFocusable = true
             isFocusableInTouchMode = true
             setTerminalViewClient(this@MainActivity)
-            setTextSize(28f)
+            setTextSize(28)
         }
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val bar = LinearLayout(this).apply {
