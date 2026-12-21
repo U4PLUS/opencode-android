@@ -9,6 +9,7 @@
 #
 # Usage: scripts/fetch-assets.sh [lite|full|all]   (default: all)
 set -euo pipefail
+umask 022
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MODE="${1:-all}"
@@ -78,6 +79,27 @@ fetch_termux_pkg() { # package dest [retried]
     echo "$sha  $dest" | sha256sum -c - >/dev/null
 }
 
+fetch_alpine_pkg() { # package dest
+    local pkg="$1" dest="$2" idx="$CACHE/APKINDEX.tar.gz" ver
+    if [ ! -s "$idx" ]; then
+        echo "==> fetch Alpine package index"
+        curl -fsSL --retry 4 --retry-delay 2 \
+            "$ALPINE_REPO/v3.25/main/aarch64/APKINDEX.tar.gz" -o "$idx.part"
+        mv "$idx.part" "$idx"
+    fi
+    ver=$(tar -xzOf "$idx" APKINDEX | awk -v p="$pkg" '
+        /^P:/ { cur = substr($0, 3) }
+        cur == p && /^V:/ { ver = substr($0, 3) }
+        END { print ver }')
+    [ -n "$ver" ] || { echo "ERROR: Alpine package $pkg not found" >&2; exit 1; }
+    if [ ! -f "$dest" ]; then
+        echo "==> download Alpine $pkg $ver"
+        curl -fsSL --retry 4 --retry-delay 2 \
+            "$ALPINE_REPO/v3.25/main/aarch64/$pkg-$ver.apk" -o "$dest.part"
+        mv "$dest.part" "$dest"
+    fi
+}
+
 fetch_shared() {
     local assets="$ROOT/app/src/main/assets"
     mkdir -p "$assets"
@@ -104,8 +126,31 @@ fetch_shared() {
     chmod 755 "$boot/bin/proot" "$boot/libexec/proot/loader"
     tar -czf "$assets/bootstrap.tgz" -C "$boot" .
 
+    local minirootfs="$CACHE/alpine-minirootfs-$ALPINE_VER.tar.gz"
     fetch "$ALPINE_REPO/v3.25/releases/aarch64/alpine-minirootfs-$ALPINE_VER-aarch64.tar.gz" \
-        "$assets/alpine.tgz" "$ALPINE_SHA"
+        "$minirootfs" "$ALPINE_SHA"
+
+    # opencode's musl binary links dynamically against libstdc++.so.6 (and
+    # libgcc_s.so.1); the minirootfs does not include them, so overlay the
+    # Alpine packages into the rootfs at build time. This keeps first start
+    # offline-capable and avoids running apk add in the container.
+    fetch_alpine_pkg libgcc "$CACHE/libgcc.apk"
+    fetch_alpine_pkg libstdc++ "$CACHE/libstdc++.apk"
+
+    local alroot="$CACHE/alpine-rootfs"
+    rm -rf "$alroot" "$CACHE/alpine-apk"
+    mkdir -p "$alroot"
+    tar -xzf "$minirootfs" -C "$alroot" --no-same-owner
+    for apk in libgcc libstdc++; do
+        mkdir -p "$CACHE/alpine-apk/$apk"
+        tar -xzf "$CACHE/$apk.apk" -C "$CACHE/alpine-apk/$apk" 2>/dev/null || true
+    done
+    mkdir -p "$alroot/usr/lib"
+    cp -a "$CACHE/alpine-apk/libgcc/usr/lib/libgcc_s.so.1" "$alroot/usr/lib/"
+    cp -a "$CACHE/alpine-apk/libstdc++/usr/lib/"libstdc++.so.6* "$alroot/usr/lib/"
+    chmod 644 "$alroot/usr/lib/libgcc_s.so.1" "$alroot/usr/lib/libstdc++.so.6.0.34"
+    chmod 755 "$alroot/usr/lib/libstdc++.so.6"
+    tar -czf "$assets/alpine.tgz" -C "$alroot" .
 }
 
 fetch_opencode() {

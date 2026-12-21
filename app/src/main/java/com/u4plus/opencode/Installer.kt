@@ -45,7 +45,9 @@ object Installer {
     fun isBaseReady(context: Context): Boolean =
         File(context.filesDir, MARKER).exists() &&
             File(context.filesDir, "usr/bin/proot").exists() &&
-            File(context.filesDir, "rootfs/etc/alpine-release").exists()
+            File(context.filesDir, "rootfs/etc/alpine-release").exists() &&
+            File(context.filesDir, "rootfs/usr/lib/libstdc++.so.6").exists() &&
+            File(context.filesDir, "rootfs/usr/lib/libgcc_s.so.1").exists()
 
     fun installBase(context: Context, progress: (String) -> Unit) {
         val files = context.filesDir
@@ -58,7 +60,10 @@ object Installer {
             usr.mkdirs()
             unpack(context, listOf("bootstrap.tgz", "bootstrap.tar.gz", "bootstrap.tar"), usr)
         }
-        if (!File(rootfs, "etc/alpine-release").exists()) {
+        val rootfsReady = File(rootfs, "etc/alpine-release").exists() &&
+            File(rootfs, "usr/lib/libstdc++.so.6").exists() &&
+            File(rootfs, "usr/lib/libgcc_s.so.1").exists()
+        if (!rootfsReady) {
             progress("解压 Alpine rootfs…")
             rootfs.mkdirs()
             unpack(context, listOf("alpine.tgz", "alpine.tar.gz", "alpine.tar"), rootfs)
