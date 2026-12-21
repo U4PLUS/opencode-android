@@ -143,6 +143,9 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             setOnClickListener {
                 val a = p1.text.toString()
                 val b = p2.text.toString()
+                if (a != a.trim()) {
+                    Toast.makeText(this@MainActivity, "密码首尾不能有空格", Toast.LENGTH_SHORT).show(); return@setOnClickListener
+                }
                 if (a.length < 4) {
                     Toast.makeText(this@MainActivity, "密码至少 4 位", Toast.LENGTH_SHORT).show(); return@setOnClickListener
                 }
@@ -333,7 +336,11 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
                 handler?.proceed("opencode", password)
             }
         }
-        web.loadUrl("http://127.0.0.1:4096/")
+        // OpenCode Web is a WASM SPA that authenticates its own /api requests with
+        // a stored Basic token; WebView's HTTP auth callback alone does not cover
+        // those fetches. Hand the token to the frontend once via ?password=; it
+        // validates it, persists it, and strips it from the URL immediately.
+        web.loadUrl("http://127.0.0.1:4096/?password=" + Uri.encode(password))
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
