@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
@@ -46,6 +47,7 @@ import java.util.Locale
 
 class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, ExtraKeysBar.Listener {
     private lateinit var root: FrameLayout
+    private lateinit var content: FrameLayout
     private var screen: View? = null
     private var webView: WebView? = null
     private var terminalView: TerminalView? = null
@@ -55,16 +57,38 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
     private var password: String = ""
     private var generating = false
     private var checkingUpdate = false
+    private var imeVisible = false
+    private val visibleFrame = Rect()
 
     private val ui = android.os.Handler(android.os.Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
-        setContentView(root)
+        val outer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.BLACK)
+        }
+        content = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         extraKeys = ExtraKeysBar(this).apply {
             visibility = View.GONE
             listener = this@MainActivity
+        }
+        outer.addView(content, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        outer.addView(
+            extraKeys,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        )
+        root.addView(
+            outer,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
+        setContentView(root)
+        // Track IME visibility so a tap can reopen the keyboard without toggling it away.
+        root.viewTreeObserver.addOnGlobalLayoutListener {
+            root.getWindowVisibleDisplayFrame(visibleFrame)
+            val screenHeight = resources.displayMetrics.heightPixels
+            imeVisible = screenHeight - visibleFrame.bottom > screenHeight * 0.15
         }
         password = Installer.password(this) ?: ""
         askStoragePermission()
@@ -80,11 +104,16 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
     }
 
     private fun setScreen(view: View, keysVisible: Boolean) {
-        root.removeAllViews()
-        root.addView(view, FrameLayout.LayoutParams(
+        content.removeAllViews()
+        content.addView(view, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
         ))
-        extraKeys.visibility = if (keysVisible) View.VISIBLE else View.GONE
+        if (keysVisible) {
+            extraKeys.visibility = View.VISIBLE
+        } else {
+            extraKeys.visibility = View.GONE
+            extraKeys.reset()
+        }
         screen = view
     }
 
@@ -531,10 +560,13 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
         val args = ProotLauncher.terminalArgs(this)
         val env = ProotLauncher.env(this)
         val view = TerminalView(this, null).apply {
+            // Termux sets android:focusableInTouchMode="true" on its TerminalView. Without
+            // it requestFocus() fails, onCreateInputConnection() is never called and the IME
+            // shows up while every committed character is dropped.
             isFocusable = true
             isFocusableInTouchMode = true
             setTerminalViewClient(this@MainActivity)
-            setTextSize(28)
+            setTextSize((13 * resources.displayMetrics.scaledDensity).toInt().coerceIn(18, 72))
         }
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val bar = LinearLayout(this).apply {
@@ -578,17 +610,15 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
         })
         column.addView(bar, LinearLayout.LayoutParams(MATCH, WRAP))
         column.addView(view, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        terminalView = view
+        webView = null
+        extraKeys.reset()
         setScreen(column, true)
         val s = TerminalSession(args[0], filesDir.absolutePath, args, env, 2000, this)
         session = s
         view.attachSession(s)
         view.requestFocus()
-        view.postDelayed({
-            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-            imm.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
-        }, 300)
-        terminalView = view
-        webView = null
+        view.postDelayed({ requestKeyboard() }, 350)
     }
 
     override fun onBackPressed() {
@@ -609,11 +639,70 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
 
     // ------------------------------------------------------ terminal client glue
 
-    override fun onTextChanged(changedSession: TerminalSession) {}
+    private fun imm(): InputMethodManager =
+        getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+
+    /**
+     * Brings the soft keyboard up on tap. Termux passes flags 0 (not SHOW_IMPLICIT),
+     * which several IMEs otherwise ignore. If the first request is ignored we fall
+     * back to toggleSoftInput(SHOW_FORCED), but only when the IME is not visible.
+     */
+    private fun requestKeyboard() {
+        val view = terminalView ?: return
+        view.requestFocus()
+        if (imeVisible) return
+        view.postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
+            val imm = imm()
+            imm.showSoftInput(view, 0)
+            view.postDelayed({
+                if (!isFinishing && !isDestroyed && !imeVisible) {
+                    imm.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0)
+                }
+            }, 250)
+        }, 60)
+    }
+
+    private fun toggleKeyboard() {
+        val view = terminalView ?: return
+        val imm = imm()
+        if (imm.isActive(view) && imeVisible) {
+            imm.hideSoftInputFromWindow(view.windowToken, 0)
+        } else {
+            view.requestFocus()
+            imm.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0)
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && terminalView != null && !imeVisible) {
+            terminalView?.postDelayed({ requestKeyboard() }, 150)
+        }
+    }
+
+    override fun onTextChanged(changedSession: TerminalSession) {
+        terminalView?.onScreenUpdated()
+    }
     override fun onTitleChanged(changedSession: TerminalSession) {}
-    override fun onSessionFinished(finishedSession: TerminalSession) {}
-    override fun onCopyTextToClipboard(session: TerminalSession, text: String) {}
-    override fun onPasteTextFromClipboard(session: TerminalSession?) {}
+    override fun onSessionFinished(finishedSession: TerminalSession) {
+        if (finishedSession !== session) return
+        session = null
+        Logs.i(this, "session", "terminal session finished, exit=${finishedSession.exitStatus}")
+    }
+    override fun onCopyTextToClipboard(session: TerminalSession, text: String) {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("terminal", text))
+    }
+    override fun onPasteTextFromClipboard(session: TerminalSession?) {
+        val target = session ?: return
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clip = cm.primaryClip ?: return
+        if (clip.itemCount == 0) return
+        val text = clip.getItemAt(0).coerceToText(this).toString()
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        target.write(bytes, 0, bytes.size)
+    }
     override fun onBell(session: TerminalSession) {}
     override fun onColorsChanged(session: TerminalSession) {}
     override fun onTerminalCursorStateChange(state: Boolean) {}
@@ -628,9 +717,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
     override fun logStackTrace(tag: String, e: Exception) { Logs.e(this, tag, "stack", e) }
 
     override fun onSingleTapUp(e: MotionEvent) {
-        val view = terminalView ?: return
-        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-        imm.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
+        requestKeyboard()
     }
     override fun onScale(scale: Float): Float = 1f
     override fun shouldBackButtonBeMappedToEscape(): Boolean = false
@@ -649,23 +736,18 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
     override fun onEmulatorSet() {}
 
     override fun onExtraKey(text: String) {
-        if (text == KEY_CTRL || text == KEY_ALT || text == KEY_SHIFT) return
-        session?.write(text)
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        session?.write(bytes, 0, bytes.size)
     }
     override fun onCtrlStateChanged(active: Boolean) {}
     override fun onAltStateChanged(active: Boolean) {}
     override fun onShiftStateChanged(active: Boolean) {}
     override fun onKeyboardToggle() {
-        val view = terminalView ?: return
-        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-        imm.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
+        toggleKeyboard()
     }
 
     companion object {
         private const val MATCH = LinearLayout.LayoutParams.MATCH_PARENT
         private const val WRAP = LinearLayout.LayoutParams.WRAP_CONTENT
-        private const val KEY_CTRL = "\u0000CTRL"
-        private const val KEY_ALT = "\u0000ALT"
-        private const val KEY_SHIFT = "\u0000SHIFT"
     }
 }
