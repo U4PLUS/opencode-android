@@ -91,8 +91,11 @@ fetch_shared() {
     mkdir -p "$boot/bin" "$boot/libexec/proot" "$boot/lib"
     cp "$usr/bin/proot" "$boot/bin/proot"
     cp "$usr/libexec/proot/loader" "$boot/libexec/proot/loader"
-    cp "$usr/lib/libtalloc.so.2.5.0" "$boot/libtalloc.so.2.5.0"
-    ln -sf libtalloc.so.2.5.0 "$boot/lib/libtalloc.so.2"
+    local talloc
+    talloc=$(find "$usr/lib" -maxdepth 1 -name 'libtalloc.so.*' ! -type l | head -1)
+    [ -n "$talloc" ] || { echo "ERROR: libtalloc shared object missing" >&2; exit 1; }
+    cp "$talloc" "$boot/lib/$(basename "$talloc")"
+    ln -sf "$(basename "$talloc")" "$boot/lib/libtalloc.so.2"
     cp "$usr/lib/libandroid-shmem.so" "$boot/lib/libandroid-shmem.so"
     chmod 755 "$boot/bin/proot" "$boot/libexec/proot/loader"
     tar -czf "$assets/bootstrap.tar.gz" -C "$boot" .
