@@ -1,0 +1,91 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'ndk;26.3.11579264'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Cache downloaded assets
+        uses: actions/cache@v4
+        with:
+          path: .cache
+          key: assets-${{ hashFiles('scripts/fetch-assets.sh') }}
+
+      - name: Fetch assets
+        run: bash scripts/fetch-assets.sh all
+
+      - name: Build APKs
+        run: gradle :app:assembleLiteRelease :app:assembleFullRelease --no-daemon --stacktrace
+
+      - name: Prepare release assets
+        run: |
+          set -e
+          out=app/build/outputs/apk
+          cp "$out/lite/release/app-lite-release.apk" "$out/opencode-android.apk"
+          cp "$out/full/release/app-full-release.apk" "$out/opencode-android-full.apk"
+          ls -l "$out"/opencode-android*.apk
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: opencode-android-apk
+          path: app/build/outputs/apk/opencode-android*.apk
+          if-no-files-found: error
+
+      - name: Publish nightly pre-release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: nightly
+          name: "Nightly build"
+          body: |
+            Automated build of commit ${{ github.sha }}.
+
+            OpenCode for Android via PRoot + Alpine:
+            - lite: small APK, downloads opencode on first launch
+            - full: bundles opencode (~125 MB APK)
+
+            https://github.com/U4PLUS/opencode-android/releases/download/nightly/opencode-android.apk
+            https://github.com/U4PLUS/opencode-android/releases/download/nightly/opencode-android-full.apk
+
+            Accelerated:
+            https://gh-proxy.org/https://github.com/U4PLUS/opencode-android/releases/download/nightly/opencode-android.apk
+            https://gh-proxy.org/https://github.com/U4PLUS/opencode-android/releases/download/nightly/opencode-android-full.apk
+          prerelease: true
+          make_latest: false
+          files: |
+            app/build/outputs/apk/opencode-android.apk
+            app/build/outputs/apk/opencode-android-full.apk
+
+      - name: Publish tagged release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          prerelease: false
+          files: |
+            app/build/outputs/apk/opencode-android.apk
+            app/build/outputs/apk/opencode-android-full.apk
+          generate_release_notes: true

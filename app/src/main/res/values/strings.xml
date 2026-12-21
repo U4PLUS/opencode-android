@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="install_title">正在安装运行环境</string>
+    <string name="install_body">首次启动需要解压运行环境，请稍候…</string>
+    <string name="install_failed">安装失败</string>
+    <string name="retry">重试</string>
+</resources>

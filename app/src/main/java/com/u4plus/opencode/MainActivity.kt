@@ -1,0 +1,525 @@
+package com.u4plus.opencode
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.text.InputType
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import android.view.inputmethod.InputMethodManager
+import android.webkit.HttpAuthHandler
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import com.termux.terminal.TerminalEmulator
+import com.termux.terminal.TerminalSession
+import com.termux.terminal.TerminalSessionClient
+import com.termux.view.TerminalView
+import com.termux.view.TerminalViewClient
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.NetworkInterface
+import java.net.URL
+import java.util.Locale
+
+class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, ExtraKeysBar.Listener {
+    private lateinit var root: FrameLayout
+    private var screen: View? = null
+    private var webView: WebView? = null
+    private var terminalView: TerminalView? = null
+    private var session: TerminalSession? = null
+    private lateinit var extraKeys: ExtraKeysBar
+    private var statusLabel: TextView? = null
+    private var password: String = ""
+    private var generating = false
+
+    private val ui = android.os.Handler(android.os.Looper.getMainLooper())
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        setContentView(root)
+        extraKeys = ExtraKeysBar(this).apply {
+            visibility = View.GONE
+            listener = this@MainActivity
+        }
+        password = Installer.password(this) ?: ""
+        askStoragePermission()
+        if (password.isEmpty()) showSetup() else beginProvisioning()
+    }
+
+    private fun askStoragePermission() {
+        if (checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(
+                arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE), 1
+            )
+        }
+    }
+
+    private fun setScreen(view: View, keysVisible: Boolean) {
+        root.removeAllViews()
+        root.addView(view, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        extraKeys.visibility = if (keysVisible) View.VISIBLE else View.GONE
+        screen = view
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    // ---------------------------------------------------------------- setup screen
+
+    private fun showSetup() {
+        webView = null
+        terminalView = null
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(24), dp(24), dp(24), dp(24))
+            setBackgroundColor(Color.parseColor("#101418"))
+        }
+        box.addView(TextView(this).apply {
+            text = "OpenCode"
+            setTextColor(Color.parseColor("#7EE787"))
+            textSize = 24f
+            gravity = Gravity.CENTER
+        })
+        box.addView(TextView(this).apply {
+            text = "首次使用请设定 OpenCode 服务密码。\n远程访问时使用：账号 opencode + 该密码。"
+            setTextColor(Color.parseColor("#DDDDDD"))
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setPadding(0, dp(12), 0, dp(12))
+        })
+        box.addView(TextView(this).apply {
+            text = "⚠ 本密码仅在此处可设置，设置完成后不可更改\n（没有提供别的更改方式，除非使用终端改）"
+            setTextColor(Color.parseColor("#FFB300"))
+            textSize = 14f
+            setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(10), dp(8), dp(14))
+        })
+        val p1 = EditText(this).apply {
+            hint = "设定密码"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#888888"))
+            isSingleLine = true
+        }
+        val p2 = EditText(this).apply {
+            hint = "再次输入确认"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#888888"))
+            isSingleLine = true
+        }
+        box.addView(p1, LinearLayout.LayoutParams(MATCH, WRAP))
+        box.addView(p2, LinearLayout.LayoutParams(MATCH, WRAP))
+        box.addView(Button(this).apply {
+            text = "设置密码并启动"
+            setOnClickListener {
+                val a = p1.text.toString()
+                val b = p2.text.toString()
+                if (a.length < 4) {
+                    Toast.makeText(this@MainActivity, "密码至少 4 位", Toast.LENGTH_SHORT).show(); return@setOnClickListener
+                }
+                if (a != b) {
+                    Toast.makeText(this@MainActivity, "两次输入不一致", Toast.LENGTH_SHORT).show(); return@setOnClickListener
+                }
+                Installer.setPassword(this@MainActivity, a)
+                password = a
+                beginProvisioning()
+            }
+        }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(12) })
+        val scroll = ScrollView(this).apply { addView(box) }
+        setScreen(scroll, false)
+    }
+
+    // ------------------------------------------------------------ starting screen
+
+    private fun showStarting(text: String) {
+        webView = null
+        terminalView = null
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(32), dp(32), dp(32), dp(32))
+            setBackgroundColor(Color.parseColor("#101418"))
+        }
+        val title = TextView(this).apply {
+            this.text = "OpenCode 启动中"
+            setTextColor(Color.parseColor("#7EE787"))
+            textSize = 20f
+            gravity = Gravity.CENTER
+        }
+        val tv = TextView(this).apply {
+            this.text = text
+            setTextColor(Color.parseColor("#CCCCCC"))
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setPadding(0, dp(18), 0, dp(18))
+        }
+        statusLabel = tv
+        box.addView(title, LinearLayout.LayoutParams(MATCH, WRAP))
+        box.addView(tv, LinearLayout.LayoutParams(MATCH, WRAP))
+        box.addView(TextView(this).apply {
+            this.text = "启动中界面会保持显示；超过 40 秒仍未就绪或启动失败会弹出选项。"
+            setTextColor(Color.parseColor("#777777"))
+            textSize = 12f
+            gravity = Gravity.CENTER
+        }, LinearLayout.LayoutParams(MATCH, WRAP))
+        setScreen(box, false)
+    }
+
+    private fun status(text: String) {
+        ui.post { statusLabel?.text = text }
+    }
+
+    private fun beginProvisioning() {
+        if (generating) return
+        generating = true
+        showStarting("正在准备运行环境…")
+        Thread {
+            try {
+                if (!Installer.isBaseReady(this)) {
+                    Installer.installBase(this) { status(it) }
+                }
+                val bin = Installer.binary(this)
+                if (BuildConfig.BUNDLED_OPENCODE) {
+                    Installer.installBundledBinary(this) { status(it) }
+                } else if (!bin.exists()) {
+                    status("正在下载 OpenCode（约 121 MB）…")
+                    val archive = downloadOpenCode()
+                    Installer.extractBinary(this, archive) { status(it) }
+                }
+                status("正在启动 OpenCode 服务…")
+                OpenCodeServer.start(this, password)
+                val deadline = System.currentTimeMillis() + 40_000L
+                var opened = false
+                while (System.currentTimeMillis() < deadline) {
+                    if (!OpenCodeServer.isAlive()) throw IllegalStateException("OpenCode 进程已退出\n" + serverLogTail())
+                    if (OpenCodeServer.portOpen()) { opened = true; break }
+                    Thread.sleep(250)
+                }
+                generating = false
+                if (opened) ui.post { showWebView() } else ui.post { showFailure("启动超时（超过 40 秒未就绪）") }
+            } catch (e: Exception) {
+                generating = false
+                Logs.e(this, "start", "provision failed", e)
+                ui.post { showFailure(e.message ?: e.javaClass.simpleName) }
+            }
+        }, "opencode-provision").start()
+    }
+
+    private fun downloadOpenCode(): File {
+        val dir = File(filesDir, "cache").apply { mkdirs() }
+        val out = File(dir, "opencode.tar.gz")
+        if (out.length() > 10_000_000L) return out
+        val tmp = File(dir, "opencode.tar.gz.part")
+        val conn = URL(Installer.OPENCODE_URL).openConnection() as HttpURLConnection
+        conn.connectTimeout = 20_000
+        conn.readTimeout = 60_000
+        conn.instanceFollowRedirects = true
+        conn.connect()
+        if (conn.responseCode !in 200..299) throw IllegalStateException("下载失败 HTTP ${conn.responseCode}")
+        val total = conn.contentLength.toLong()
+        conn.inputStream.use { input ->
+            tmp.outputStream().use { output ->
+                val buf = ByteArray(128 * 1024)
+                var done = 0L
+                var last = 0L
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    output.write(buf, 0, n)
+                    done += n
+                    if (done - last > 2_000_000L) {
+                        last = done
+                        val pct = if (total > 0) " (${done * 100 / total}%)" else ""
+                        status("正在下载 OpenCode… ${done / 1048576} MB$pct")
+                    }
+                }
+            }
+        }
+        if (!tmp.renameTo(out)) { tmp.copyTo(out, true); tmp.delete() }
+        return out
+    }
+
+    private fun serverLogTail(): String {
+        return runCatching {
+            val f = OpenCodeServer.logFile(this)
+            if (!f.exists()) "" else f.readTail(2000)
+        }.getOrDefault("")
+    }
+
+    private fun File.readTail(max: Int): String {
+        val bytes = readBytes()
+        val start = maxOf(0, bytes.size - max)
+        return String(bytes, start, bytes.size - start)
+    }
+
+    private fun showFailure(reason: String) {
+        if (isFinishing || isDestroyed) return
+        showStarting("启动失败：$reason")
+        AlertDialog.Builder(this)
+            .setTitle("OpenCode 启动失败")
+            .setMessage("$reason\n\n请选择：重置容器（清空 Alpine 与 OpenCode，重新初始化）或打开终端排查。")
+            .setCancelable(false)
+            .setPositiveButton("重置容器") { _, _ ->
+                showStarting("正在重置容器…")
+                Thread {
+                    try {
+                        Installer.resetContainer(this)
+                        generating = false
+                        ui.post { beginProvisioning() }
+                    } catch (e: Exception) {
+                        generating = false
+                        ui.post { showFailure("重置失败：${e.message}") }
+                    }
+                }, "opencode-reset").start()
+            }
+            .setNegativeButton("打开终端") { _, _ -> showTerminal() }
+            .show()
+    }
+
+    // --------------------------------------------------------------- webview UI
+
+    private fun showWebView() {
+        if (password.isEmpty()) { showSetup(); return }
+        val web = WebView(this)
+        web.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            databaseEnabled = true
+            mediaPlaybackRequiresUserGesture = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            allowFileAccess = false
+            allowContentAccess = false
+        }
+        web.webViewClient = object : WebViewClient() {
+            override fun onReceivedHttpAuthRequest(
+                view: WebView?, handler: HttpAuthHandler?, host: String?, realm: String?
+            ) {
+                handler?.proceed("opencode", password)
+            }
+        }
+        web.loadUrl("http://127.0.0.1:4096/")
+        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor("#101418"))
+            setPadding(dp(10), dp(4), dp(4), dp(4))
+        }
+        bar.addView(TextView(this).apply {
+            text = "OpenCode"
+            setTextColor(Color.parseColor("#7EE787"))
+            textSize = 15f
+            setTypeface(typeface, Typeface.BOLD)
+        }, LinearLayout.LayoutParams(0, WRAP, 1f))
+        fun btn(label: String, action: () -> Unit) = TextView(this).apply {
+            text = label
+            setTextColor(Color.parseColor("#80DEEA"))
+            textSize = 13f
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            setOnClickListener { action() }
+        }
+        bar.addView(btn("远程访问") { showRemoteDialog() })
+        bar.addView(btn("终端") { showTerminal() })
+        column.addView(bar, LinearLayout.LayoutParams(MATCH, WRAP))
+        column.addView(web, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        terminalView = null
+        session?.finishIfRunning()
+        session = null
+        setScreen(column, false)
+        webView = web
+    }
+
+    private fun lanAddresses(): List<String> = runCatching {
+        NetworkInterface.getNetworkInterfaces().toList()
+            .filter { it.isUp && !it.isLoopback }
+            .flatMap { it.inetAddresses.toList() }
+            .filter { !it.isLoopbackAddress && it.hostAddress?.contains(':') == false }
+            .mapNotNull { it.hostAddress }
+            .distinct()
+    }.getOrDefault(emptyList())
+
+    private fun showRemoteDialog() {
+        val ips = lanAddresses()
+        val urls = if (ips.isEmpty()) "（未检测到局域网地址）" else ips.joinToString("\n") { "http://$it:4096" }
+        val msg = "同一局域网的电脑/手机可打开：\n$urls\n\n账号：opencode\n密码：$password"
+        AlertDialog.Builder(this)
+            .setTitle("远程访问")
+            .setMessage(msg)
+            .setPositiveButton("复制") { _, _ ->
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("OpenCode", msg))
+                Toast.makeText(this, "已复制", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("关闭", null)
+            .show()
+    }
+
+    // ------------------------------------------------------------------ terminal
+
+    private fun showTerminal() {
+        val args = ProotLauncher.terminalArgs(this)
+        val env = ProotLauncher.env(this)
+        val view = TerminalView(this, null).apply {
+            isFocusable = true
+            isFocusableInTouchMode = true
+            setTerminalViewClient(this@MainActivity)
+            setTextSize(28f)
+        }
+        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor("#101418"))
+            setPadding(dp(10), dp(4), dp(4), dp(4))
+        }
+        bar.addView(TextView(this).apply {
+            text = "终端 · 返回"
+            setTextColor(Color.parseColor("#80DEEA"))
+            textSize = 14f
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            setOnClickListener {
+                session?.finishIfRunning()
+                session = null
+                if (OpenCodeServer.portOpen()) showWebView() else beginProvisioning()
+            }
+        }, LinearLayout.LayoutParams(0, WRAP, 1f))
+        bar.addView(TextView(this).apply {
+            text = "重置容器"
+            setTextColor(Color.parseColor("#FF8A80"))
+            textSize = 14f
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("重置容器")
+                    .setMessage("将清空 Alpine rootfs 与已下载的 OpenCode，密码保留。确定吗？")
+                    .setPositiveButton("重置") { _, _ ->
+                        session?.finishIfRunning(); session = null
+                        showStarting("正在重置容器…")
+                        Thread {
+                            Installer.resetContainer(this@MainActivity)
+                            generating = false
+                            ui.post { beginProvisioning() }
+                        }.start()
+                    }
+                    .setNegativeButton("取消", null)
+                    .show()
+            }
+        })
+        column.addView(bar, LinearLayout.LayoutParams(MATCH, WRAP))
+        column.addView(view, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        setScreen(column, true)
+        val s = TerminalSession(args[0], filesDir.absolutePath, args, env, 2000, this)
+        session = s
+        view.attachSession(s)
+        view.requestFocus()
+        view.postDelayed({
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+            imm.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
+        }, 300)
+        terminalView = view
+        webView = null
+    }
+
+    override fun onBackPressed() {
+        if (terminalView != null) {
+            session?.finishIfRunning()
+            session = null
+            terminalView = null
+            if (OpenCodeServer.portOpen()) showWebView() else beginProvisioning()
+            return
+        }
+        moveTaskToBack(true)
+    }
+
+    override fun onDestroy() {
+        session?.finishIfRunning()
+        super.onDestroy()
+    }
+
+    // ------------------------------------------------------ terminal client glue
+
+    override fun onTextChanged(changedSession: TerminalSession) {}
+    override fun onTitleChanged(changedSession: TerminalSession) {}
+    override fun onSessionFinished(finishedSession: TerminalSession) {}
+    override fun onCopyTextToClipboard(session: TerminalSession, text: String) {}
+    override fun onPasteTextFromClipboard(session: TerminalSession?) {}
+    override fun onBell(session: TerminalSession) {}
+    override fun onColorsChanged(session: TerminalSession) {}
+    override fun onTerminalCursorStateChange(state: Boolean) {}
+    override fun setTerminalShellPid(session: TerminalSession, pid: Int) {}
+    override fun getTerminalCursorStyle(): Int = TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK
+    override fun logError(tag: String, message: String) { Logs.e(this, tag, message) }
+    override fun logWarn(tag: String, message: String) { Logs.w(this, tag, message) }
+    override fun logInfo(tag: String, message: String) { Logs.i(this, tag, message) }
+    override fun logDebug(tag: String, message: String) {}
+    override fun logVerbose(tag: String, message: String) {}
+    override fun logStackTraceWithMessage(tag: String, message: String, e: Exception) { Logs.e(this, tag, message, e) }
+    override fun logStackTrace(tag: String, e: Exception) { Logs.e(this, tag, "stack", e) }
+
+    override fun onSingleTapUp(e: MotionEvent) {
+        val view = terminalView ?: return
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        imm.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
+    }
+    override fun onScale(scale: Float): Float = 1f
+    override fun shouldBackButtonBeMappedToEscape(): Boolean = false
+    override fun shouldEnforceCharBasedInput(): Boolean = true
+    override fun shouldUseCtrlSpaceWorkaround(): Boolean = false
+    override fun isTerminalViewSelected(): Boolean = true
+    override fun copyModeChanged(copyMode: Boolean) {}
+    override fun onKeyDown(keyCode: Int, e: KeyEvent, session: TerminalSession): Boolean = false
+    override fun onKeyUp(keyCode: Int, e: KeyEvent): Boolean = false
+    override fun onLongPress(event: MotionEvent): Boolean = false
+    override fun readControlKey(): Boolean = extraKeys.readCtrl()
+    override fun readAltKey(): Boolean = extraKeys.readAlt()
+    override fun readShiftKey(): Boolean = extraKeys.readShift()
+    override fun readFnKey(): Boolean = false
+    override fun onCodePoint(codePoint: Int, ctrlDown: Boolean, session: TerminalSession): Boolean = false
+    override fun onEmulatorSet() {}
+
+    override fun onExtraKey(text: String) {
+        if (text == KEY_CTRL || text == KEY_ALT || text == KEY_SHIFT) return
+        session?.write(text)
+    }
+    override fun onCtrlStateChanged(active: Boolean) {}
+    override fun onAltStateChanged(active: Boolean) {}
+    override fun onShiftStateChanged(active: Boolean) {}
+    override fun onKeyboardToggle() {
+        val view = terminalView ?: return
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        imm.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    companion object {
+        private const val MATCH = LinearLayout.LayoutParams.MATCH_PARENT
+        private const val WRAP = LinearLayout.LayoutParams.WRAP_CONTENT
+        private const val KEY_CTRL = "\u0000CTRL"
+        private const val KEY_ALT = "\u0000ALT"
+        private const val KEY_SHIFT = "\u0000SHIFT"
+    }
+}

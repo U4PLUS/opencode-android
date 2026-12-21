@@ -1,0 +1,12 @@
+.gradle/
+build/
+app/build/
+terminal-emulator/build/
+terminal-view/build/
+.cache/
+local.properties
+*.iml
+.idea/
+.DS_Store
+app/src/main/assets/
+app/src/full/assets/
