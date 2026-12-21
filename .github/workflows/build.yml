@@ -15,6 +15,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Compute version
+        id: ver
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            name="${GITHUB_REF_NAME#v}"
+          else
+            name="0.1.${GITHUB_RUN_NUMBER}"
+          fi
+          echo "versionCode=${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "versionName=${name}" >> "$GITHUB_OUTPUT"
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -38,7 +49,11 @@ jobs:
         run: bash scripts/fetch-assets.sh all
 
       - name: Build APKs
-        run: gradle :app:assembleLiteRelease :app:assembleFullRelease --no-daemon --stacktrace
+        run: >-
+          gradle :app:assembleLiteRelease :app:assembleFullRelease
+          -PappVersionCode=${{ steps.ver.outputs.versionCode }}
+          -PappVersionName=${{ steps.ver.outputs.versionName }}
+          --no-daemon --stacktrace
 
       - name: Prepare release assets
         run: |
@@ -60,8 +75,11 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: nightly
-          name: "Nightly build"
+          name: "Nightly build ${{ steps.ver.outputs.versionCode }}"
           body: |
+            build: ${{ steps.ver.outputs.versionCode }}
+            version: ${{ steps.ver.outputs.versionName }}
+
             Automated build of commit ${{ github.sha }}.
 
             OpenCode for Android via PRoot + Alpine:

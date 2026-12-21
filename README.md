@@ -21,6 +21,19 @@
 4. 就绪后进入 WebView，自动注入 Basic 凭据（用户名 `opencode`，密码为引导页所设）。
    顶栏的「远程访问」显示局域网地址与密码；「终端」可打开容器 shell 排查问题。
 
+## 迭代更新
+
+- **应用自身更新**：CI 每次构建把 `versionCode` 设为 GitHub Actions 的 run number，版本号形如
+  `0.1.<run>`，并写入 nightly release 的说明（`build: <run>` / `version: ...`）。
+  App 启动进入主界面后会自动检查一次（每 6 小时最多一次），顶栏也有「更新」按钮手动检查。
+  发现更新的 `build` 后弹窗确认，下载对应 flavor 的 APK（走 `gh-proxy.org`，失败自动回退直连），
+  校验包名和版本号后交给系统安装器（首次需允许「安装未知应用」）。同一签名覆盖安装，
+  容器与密码保留；lite 更新为 `opencode-android.apk`，full 更新为 `opencode-android-full.apk`。
+- **OpenCode 二进制更新**：`Installer.OPENCODE_VERSION`（当前 `v2.6.6`）对应已安装二进制的
+  版本标记 `files/opencode.version`。发新版 opencode 时改这个常量和下载 URL 即可：
+  lite 下次启动发现标记不一致会重新下载（按版本命名缓存文件），full 会从新 APK 的
+  `assets/opencode.tgz` 重新解压覆盖；不需要重置容器。
+
 ## 构建
 
 CI（GitHub Actions）在每次推送 `main` 时发布 nightly。本地构建：

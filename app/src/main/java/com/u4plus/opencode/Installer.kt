@@ -17,8 +17,9 @@ object Installer {
     private const val KEY_PASSWORD = "password"
     private const val MARKER = ".base-v1"
     private const val TUNA_BASE = "https://mirrors.tuna.tsinghua.edu.cn/alpine"
+    const val OPENCODE_VERSION = "v2.6.6"
     const val OPENCODE_URL =
-        "https://gh-proxy.org/https://github.com/sst/opencode/releases/download/v2.6.6/opencode-linux-arm64-musl.tar.gz"
+        "https://gh-proxy.org/https://github.com/sst/opencode/releases/download/$OPENCODE_VERSION/opencode-linux-arm64-musl.tar.gz"
 
     fun password(context: Context): String? =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -31,6 +32,15 @@ object Installer {
 
     fun binary(context: Context): File =
         File(context.filesDir, "rootfs/root/.opencode/bin/opencode")
+
+    /** Version marker of the installed executable; bumping OPENCODE_VERSION reinstalls it. */
+    fun binaryVersion(context: Context): String? =
+        File(context.filesDir, "opencode.version").takeIf { it.exists() }?.readText()?.trim()
+                ?.takeIf { it.isNotEmpty() }
+
+    private fun markBinaryVersion(context: Context) {
+        File(context.filesDir, "opencode.version").writeText(OPENCODE_VERSION)
+    }
 
     fun isBaseReady(context: Context): Boolean =
         File(context.filesDir, MARKER).exists() &&
@@ -74,7 +84,6 @@ object Installer {
 
     /** Unpacks the bundled opencode archive (full flavor). */
     fun installBundledBinary(context: Context, progress: (String) -> Unit) {
-        if (binary(context).exists()) return
         progress("解压内置的 OpenCode…")
         val dir = File(context.filesDir, "rootfs/root/.opencode/bin").apply { mkdirs() }
         unpack(context, listOf("opencode.tgz", "opencode.tar.gz", "opencode.tar"), dir)
@@ -83,6 +92,7 @@ object Installer {
             exe.copyTo(binary(context), overwrite = true)
         }
         binary(context).setExecutable(true, false)
+        markBinaryVersion(context)
     }
 
     /** Unpacks a downloaded opencode archive. */
@@ -96,6 +106,7 @@ object Installer {
         val exe = findBinary(dir) ?: throw IllegalStateException("opencode binary missing")
         if (exe != binary(context)) exe.copyTo(binary(context), overwrite = true)
         binary(context).setExecutable(true, false)
+        markBinaryVersion(context)
     }
 
     private fun findBinary(dir: File): File? {
@@ -114,6 +125,7 @@ object Installer {
         File(files, "tmp").deleteRecursively()
         File(files, "cache").deleteRecursively()
         File(files, "logs/opencode-server.log").delete()
+        File(files, "opencode.version").delete()
     }
 
     private fun unpack(context: Context, names: List<String>, dest: File) {

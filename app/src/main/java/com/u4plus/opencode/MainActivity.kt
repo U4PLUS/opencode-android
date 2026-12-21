@@ -6,12 +6,14 @@ import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
@@ -30,6 +32,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.content.FileProvider
 import com.termux.terminal.TerminalEmulator
 import com.termux.terminal.TerminalSession
 import com.termux.terminal.TerminalSessionClient
@@ -51,6 +54,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
     private var statusLabel: TextView? = null
     private var password: String = ""
     private var generating = false
+    private var checkingUpdate = false
 
     private val ui = android.os.Handler(android.os.Looper.getMainLooper())
 
@@ -204,12 +208,19 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
                     Installer.installBase(this) { status(it) }
                 }
                 val bin = Installer.binary(this)
-                if (BuildConfig.BUNDLED_OPENCODE) {
-                    Installer.installBundledBinary(this) { status(it) }
-                } else if (!bin.exists()) {
-                    status("正在下载 OpenCode（约 121 MB）…")
-                    val archive = downloadOpenCode()
-                    Installer.extractBinary(this, archive) { status(it) }
+                val needBinary = !bin.exists() || Installer.binaryVersion(this) != Installer.OPENCODE_VERSION
+                if (needBinary) {
+                    if (BuildConfig.BUNDLED_OPENCODE) {
+                        Installer.installBundledBinary(this) { status(it) }
+                    } else {
+                        status("正在下载 OpenCode ${Installer.OPENCODE_VERSION}（约 121 MB）…")
+                        val archive = downloadOpenCode()
+                        Installer.extractBinary(this, archive) { status(it) }
+                        archive.delete()
+                        File(filesDir, "cache").listFiles()
+                            ?.filter { it.name.startsWith("opencode-") }
+                            ?.forEach { it.delete() }
+                    }
                 }
                 status("正在启动 OpenCode 服务…")
                 OpenCodeServer.start(this, password)
@@ -232,9 +243,9 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
 
     private fun downloadOpenCode(): File {
         val dir = File(filesDir, "cache").apply { mkdirs() }
-        val out = File(dir, "opencode.tar.gz")
-        if (out.length() > 10_000_000L) return out
-        val tmp = File(dir, "opencode.tar.gz.part")
+        val out = File(dir, "opencode-${Installer.OPENCODE_VERSION}.tar.gz")
+        if (out.length() > 100_000_000L) return out
+        val tmp = File(dir, out.name + ".part")
         val conn = URL(Installer.OPENCODE_URL).openConnection() as HttpURLConnection
         conn.connectTimeout = 20_000
         conn.readTimeout = 60_000
@@ -344,6 +355,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             setOnClickListener { action() }
         }
         bar.addView(btn("远程访问") { showRemoteDialog() })
+        bar.addView(btn("更新") { checkForUpdates(false) })
         bar.addView(btn("终端") { showTerminal() })
         column.addView(bar, LinearLayout.LayoutParams(MATCH, WRAP))
         column.addView(web, LinearLayout.LayoutParams(MATCH, 0, 1f))
@@ -352,6 +364,133 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
         session = null
         setScreen(column, false)
         webView = web
+        ui.postDelayed({ checkForUpdates(true) }, 2000)
+    }
+
+    // --------------------------------------------------------------- app update
+
+    private fun checkForUpdates(silent: Boolean) {
+        if (checkingUpdate) return
+        val prefs = getSharedPreferences("updater", MODE_PRIVATE)
+        if (silent) {
+            val last = prefs.getLong("last_check", 0L)
+            if (System.currentTimeMillis() - last < 6 * 3600 * 1000L) return
+        }
+        checkingUpdate = true
+        Thread(Runnable {
+            val result = runCatching { UpdateChecker.fetch() }
+            ui.post {
+                checkingUpdate = false
+                prefs.edit().putLong("last_check", System.currentTimeMillis()).apply()
+                val info = result.getOrNull()
+                if (info != null && info.versionCode > BuildConfig.APP_VERSION_CODE) {
+                    promptUpdate(info)
+                } else if (!silent) {
+                    val err = result.exceptionOrNull()
+                    val msg = when {
+                        err != null -> "检查更新失败：${err.message}"
+                        info == null -> "检查更新失败"
+                        else -> "已是最新版本（build ${BuildConfig.APP_VERSION_CODE}）"
+                    }
+                    Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }, "update-check").start()
+    }
+
+    private fun promptUpdate(info: UpdateChecker.UpdateInfo) {
+        AlertDialog.Builder(this)
+            .setTitle("发现新版本")
+            .setMessage(
+                "当前 build ${BuildConfig.APP_VERSION_CODE}\n" +
+                    "新版本 ${info.versionName}（build ${info.versionCode}）\n\n" +
+                    "更新会下载并安装新的 APK，不会影响已有容器与密码。"
+            )
+            .setPositiveButton("立即更新") { _, _ -> startUpdateDownload(info) }
+            .setNegativeButton("稍后", null)
+            .show()
+    }
+
+    private fun startUpdateDownload(info: UpdateChecker.UpdateInfo) {
+        val dir = File(filesDir, "updates").apply { mkdirs() }
+        val apk = File(dir, "update-${info.versionCode}.apk")
+        if (UpdateChecker.isValidApk(this, apk, info.versionCode)) {
+            installUpdate(apk)
+            return
+        }
+        val bar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+        }
+        val label = TextView(this).apply {
+            text = "0%"
+            setTextColor(Color.parseColor("#CCCCCC"))
+            textSize = 13f
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(16), dp(24), dp(8))
+            addView(label, LinearLayout.LayoutParams(MATCH, WRAP))
+            addView(bar, LinearLayout.LayoutParams(MATCH, WRAP))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("正在下载更新")
+            .setView(box)
+            .setCancelable(false)
+            .create()
+        dialog.show()
+        Thread(Runnable {
+            try {
+                UpdateChecker.download(info, apk) { done, total ->
+                    val pct = if (total > 0) (done * 100 / total).coerceIn(0, 100).toInt() else 0
+                    val msg = if (total > 0) {
+                        "${done / 1048576} MB / ${total / 1048576} MB（$pct%）"
+                    } else {
+                        "${done / 1048576} MB"
+                    }
+                    ui.post {
+                        bar.progress = pct
+                        label.text = msg
+                    }
+                }
+                if (!UpdateChecker.isValidApk(this, apk, info.versionCode)) {
+                    throw IllegalStateException("下载的 APK 校验失败")
+                }
+                ui.post {
+                    dialog.dismiss()
+                    installUpdate(apk)
+                }
+            } catch (e: Exception) {
+                Logs.e(this, "update", "download failed", e)
+                apk.delete()
+                ui.post {
+                    dialog.dismiss()
+                    Toast.makeText(this, "更新下载失败：${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }, "update-download").start()
+    }
+
+    private fun installUpdate(apk: File) {
+        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+            Toast.makeText(this, "请允许本应用安装未知应用，返回后再次点击更新即可", Toast.LENGTH_LONG).show()
+            runCatching {
+                startActivity(
+                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+                )
+            }
+            return
+        }
+        try {
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", apk)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+        } catch (e: Exception) {
+            Logs.e(this, "update", "install intent failed", e)
+            Toast.makeText(this, "无法打开安装器：${e.message}", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun lanAddresses(): List<String> = runCatching {

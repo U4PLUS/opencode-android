@@ -8,12 +8,17 @@ android {
     compileSdk = 34
     ndkVersion = "26.3.11579264"
 
+    val appVersionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 1
+    val appVersionName = (project.findProperty("appVersionName") as String?) ?: "0.1.0"
+
     defaultConfig {
         applicationId = "com.u4plus.opencode"
         minSdk = 26
         targetSdk = 28
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
+        buildConfigField("int", "APP_VERSION_CODE", appVersionCode.toString())
+        buildConfigField("String", "APP_VERSION_NAME", "\"$appVersionName\"")
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -84,4 +89,5 @@ android {
 
 dependencies {
     implementation(project(":terminal-view"))
+    implementation("androidx.core:core:1.13.1")
 }
