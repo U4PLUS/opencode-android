@@ -45,9 +45,9 @@ android {
     signingConfigs {
         create("release") {
             storeFile = rootProject.file("keystore/opencode.jks")
-            storePassword = "opencode"
-            keyAlias = "opencode"
-            keyPassword = "opencode"
+            storePassword = "alpterm"
+            keyAlias = "alpterm"
+            keyPassword = "alpterm"
         }
     }
 
