@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # Fetches assets:
-#   app/src/main/assets/{bootstrap.tar.gz,alpine.tar.gz}  shared PRoot + Alpine rootfs
-#   app/src/full/assets/opencode.tar.gz                   bundled opencode (full flavor)
+#   app/src/main/assets/{bootstrap.tgz,alpine.tgz}        shared PRoot + Alpine rootfs
+#   app/src/full/assets/opencode.tgz                      bundled opencode (full flavor)
+#
+# Only .tgz is used: AGP/aapt2 transparently gunzips assets ending in .gz and
+# strips the suffix, which would bloat the full APK to ~270 MB of raw .tar.
+# The app detects gzip by magic bytes, so .tgz needs no special handling.
 #
 # Usage: scripts/fetch-assets.sh [lite|full|all]   (default: all)
 set -euo pipefail
@@ -98,16 +102,16 @@ fetch_shared() {
     ln -sf "$(basename "$talloc")" "$boot/lib/libtalloc.so.2"
     cp "$usr/lib/libandroid-shmem.so" "$boot/lib/libandroid-shmem.so"
     chmod 755 "$boot/bin/proot" "$boot/libexec/proot/loader"
-    tar -czf "$assets/bootstrap.tar.gz" -C "$boot" .
+    tar -czf "$assets/bootstrap.tgz" -C "$boot" .
 
     fetch "$ALPINE_REPO/v3.25/releases/aarch64/alpine-minirootfs-$ALPINE_VER-aarch64.tar.gz" \
-        "$assets/alpine.tar.gz" "$ALPINE_SHA"
+        "$assets/alpine.tgz" "$ALPINE_SHA"
 }
 
 fetch_opencode() {
     local assets="$ROOT/app/src/full/assets"
     mkdir -p "$assets"
-    local dest="$assets/opencode.tar.gz"
+    local dest="$assets/opencode.tgz"
     if [ ! -s "$dest" ]; then
         echo "==> download opencode v2.6.6 (arm64 musl)"
         for attempt in 1 2 3 4; do

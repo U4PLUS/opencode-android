@@ -46,12 +46,12 @@ object Installer {
         if (!File(usr, "bin/proot").exists()) {
             progress("解压 PRoot 运行环境…")
             usr.mkdirs()
-            unpack(context, listOf("bootstrap.tar.gz", "bootstrap.tar"), usr)
+            unpack(context, listOf("bootstrap.tgz", "bootstrap.tar.gz", "bootstrap.tar"), usr)
         }
         if (!File(rootfs, "etc/alpine-release").exists()) {
             progress("解压 Alpine rootfs…")
             rootfs.mkdirs()
-            unpack(context, listOf("alpine.tar.gz", "alpine.tar"), rootfs)
+            unpack(context, listOf("alpine.tgz", "alpine.tar.gz", "alpine.tar"), rootfs)
         }
         configure(context)
         File(files, MARKER).writeText("ok")
@@ -77,7 +77,7 @@ object Installer {
         if (binary(context).exists()) return
         progress("解压内置的 OpenCode…")
         val dir = File(context.filesDir, "rootfs/root/.opencode/bin").apply { mkdirs() }
-        unpack(context, listOf("opencode.tar.gz", "opencode.tar"), dir)
+        unpack(context, listOf("opencode.tgz", "opencode.tar.gz", "opencode.tar"), dir)
         val exe = findBinary(dir) ?: throw IllegalStateException("opencode binary missing")
         if (exe != binary(context)) {
             exe.copyTo(binary(context), overwrite = true)
