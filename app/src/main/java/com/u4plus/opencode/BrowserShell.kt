@@ -306,7 +306,15 @@ class BrowserShell(
         item("主页") { openHome() }
         item("输入网址") { showUrlDialog() }
         item("在系统浏览器打开") {
-            val url = activeTab()?.url
+            val tab = activeTab()
+            val current = tab?.webView?.url ?: tab?.url
+            val url = when {
+                tab == null -> null
+                // On the local OpenCode page always hand over the auto-login URL,
+                // not whatever internal route the SPA currently shows.
+                tab.pinned || isLocal(current) -> localUrl()
+                else -> current
+            }
             if (!url.isNullOrBlank()) openExternal(url)
         }
         box.addView(

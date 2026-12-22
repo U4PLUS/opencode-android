@@ -60,8 +60,11 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
     private var statusLabel: TextView? = null
     private var password: String = ""
     private var generating = false
-    private var settingsOpen = false
     private var checkingUpdate = false
+
+    /** Native interaction layers, from top (foreground) to bottom. */
+    private enum class Layer { SETUP, STARTING, BROWSER, SETTINGS, TERMINAL }
+    private var layer = Layer.SETUP
     private var imeVisible = false
     private val visibleFrame = Rect()
 
@@ -140,7 +143,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
     // ---------------------------------------------------------------- setup screen
 
     private fun showSetup() {
-        settingsOpen = false
+        layer = Layer.SETUP
         browser?.destroy()
         browser = null
         webView = null
@@ -183,21 +186,6 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             textSize = 14f
             gravity = Gravity.CENTER
         })
-        card.addView(TextView(this).apply {
-            text = "⚠ 密码用于 OpenCode 服务登录（账号 opencode）\n请妥善保管；忘记后只能重置容器或在终端修改"
-            setTextColor(palette.warning)
-            textSize = 13f
-            setTypeface(typeface, Typeface.BOLD)
-            gravity = Gravity.CENTER
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-            background = rounded(
-                withAlpha(palette.warning, 22),
-                dp(14),
-                withAlpha(palette.warning, 90),
-                dp(1)
-            )
-        }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(16) })
-
         val p1 = passwordField(palette, "设定密码（至少 4 位）")
         val p2 = passwordField(palette, "再次输入确认")
         card.addView(p1, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(18) })
@@ -253,7 +241,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             browser?.onPause()
         }
         terminalView = null
-        settingsOpen = false
+        layer = Layer.STARTING
         val palette = Palette(ThemeStore.isDark(this))
         applyBars(palette)
         val screenRoot = FrameLayout(this).apply { setBackgroundColor(palette.bg) }
@@ -311,7 +299,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
     private fun beginProvisioning() {
         if (generating) return
         generating = true
-        settingsOpen = false
+        layer = Layer.STARTING
         showStarting("正在准备运行环境…")
         Thread(Runnable {
             try {
@@ -416,19 +404,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             .setTitle("OpenCode 启动失败")
             .setMessage("$reason\n\n请选择：重置容器（清空 Alpine 与 OpenCode，重新初始化）或打开终端排查。")
             .setCancelable(false)
-            .setPositiveButton("重置容器") { _, _ ->
-                showStarting("正在重置容器…")
-                Thread(Runnable {
-                    try {
-                        Installer.resetContainer(this)
-                        generating = false
-                        ui.post { beginProvisioning() }
-                    } catch (e: Exception) {
-                        generating = false
-                        ui.post { showFailure("重置失败：${e.message}") }
-                    }
-                }, "opencode-reset").start()
-            }
+            .setPositiveButton("重置容器") { _, _ -> resetContainer() }
             .setNegativeButton("打开终端") { _, _ -> showTerminal() }
             .show()
     }
@@ -453,7 +429,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             onSettings = { showSettings() }
         )
         browser = shell
-        settingsOpen = false
+        layer = Layer.BROWSER
         webView = null
         terminalView = null
         session?.finishIfRunning()
@@ -465,7 +441,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
 
     /** Reattaches the existing browser shell after the terminal overlay. */
     private fun showBrowser() {
-        settingsOpen = false
+        layer = Layer.BROWSER
         val shell = browser
         if (shell != null) {
             setScreen(shell.view, false)
@@ -482,7 +458,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             Toast.makeText(this, "正在处理，请稍候", Toast.LENGTH_SHORT).show()
             return
         }
-        settingsOpen = true
+        layer = Layer.SETTINGS
         browser?.onPause()
         val palette = Palette(ThemeStore.isDark(this))
         applyBars(palette)
@@ -508,7 +484,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             gravity = Gravity.CENTER
         })
         card.addView(TextView(this).apply {
-            text = "修改 OpenCode 服务密码，或仅重启服务。"
+            text = "修改服务密码、重启服务或重置容器。"
             setTextColor(palette.muted)
             textSize = 12f
             gravity = Gravity.CENTER
@@ -521,7 +497,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             gravity = Gravity.CENTER
         })
 
-        // Masked credentials card: shows account and masked password, tap to copy both.
+        // Masked credentials card: shows account and masked password, tap to copy the password only.
         val credentials = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(14), dp(16), dp(12))
@@ -530,8 +506,8 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             isFocusable = true
             setOnClickListener {
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                cm.setPrimaryClip(ClipData.newPlainText("OpenCode", "账号：opencode\n密码：$password"))
-                Toast.makeText(this@MainActivity, "已复制账号与密码", Toast.LENGTH_SHORT).show()
+                cm.setPrimaryClip(ClipData.newPlainText("OpenCode", password))
+                Toast.makeText(this@MainActivity, "已复制密码", Toast.LENGTH_SHORT).show()
             }
         }
         credentials.addView(TextView(this).apply {
@@ -563,27 +539,12 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
         credentialRow("账号", "opencode")
         credentialRow("密码", "••••••••")
         credentials.addView(TextView(this).apply {
-            text = "点击复制账号与密码"
+            text = "点击复制密码"
             setTextColor(palette.accent)
             textSize = 11f
             setPadding(0, dp(8), 0, 0)
         })
         card.addView(credentials, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(14) })
-
-        card.addView(TextView(this).apply {
-            text = "⚠ 请妥善保管密码；忘记密码后只能重置容器或在终端修改。"
-            setTextColor(palette.warning)
-            textSize = 13f
-            setTypeface(typeface, Typeface.BOLD)
-            gravity = Gravity.CENTER
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-            background = rounded(
-                withAlpha(palette.warning, 22),
-                dp(14),
-                withAlpha(palette.warning, 90),
-                dp(1)
-            )
-        }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(16) })
 
         val p1 = passwordField(palette, "新密码（至少 4 位）")
         val p2 = passwordField(palette, "再次输入新密码")
@@ -631,6 +592,18 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
         }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) })
 
         card.addView(TextView(this).apply {
+            text = "重置容器"
+            gravity = Gravity.CENTER
+            setTextColor(palette.danger)
+            textSize = 14f
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = ripple(palette.surfaceAlt, dp(14), withAlpha(palette.danger, 24), palette.border, dp(1))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { confirmResetContainer() }
+        }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) })
+
+        card.addView(TextView(this).apply {
             text = "返回"
             gravity = Gravity.CENTER
             setTextColor(palette.muted)
@@ -643,7 +616,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
         }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(6) })
 
         card.addView(TextView(this).apply {
-            text = "重置容器不会清除密码；密码只保存在本机。"
+            text = "重置容器会删除 Alpine 环境与 OpenCode 程序并重新下载/解压；\n密码与 /sdcard/opencode 项目文件夹保留。"
             setTextColor(palette.muted)
             textSize = 12f
             gravity = Gravity.CENTER
@@ -655,8 +628,47 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
     }
 
     private fun closeSettings() {
-        settingsOpen = false
+        layer = Layer.BROWSER
         showBrowser()
+    }
+
+    private fun confirmResetContainer() {
+        if (generating) {
+            Toast.makeText(this, "正在处理，请稍候", Toast.LENGTH_SHORT).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("重置容器")
+            .setMessage(
+                "将删除 Alpine 运行环境与 OpenCode 程序/二进制文件，然后重新下载或解压。\n" +
+                    "密码与 /sdcard/opencode 项目文件夹不会清除。确定吗？"
+            )
+            .setPositiveButton("重置") { _, _ -> resetContainer() }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    /** Wipes the container (including the opencode binary) and provisions it again. */
+    private fun resetContainer() {
+        if (generating) return
+        generating = true
+        finishTerminalSession()
+        browser?.destroy()
+        browser = null
+        webView = null
+        layer = Layer.STARTING
+        showStarting("正在重置容器…")
+        Thread(Runnable {
+            try {
+                Installer.resetContainer(this)
+                generating = false
+                ui.post { beginProvisioning() }
+            } catch (e: Exception) {
+                generating = false
+                Logs.e(this, "start", "reset failed", e)
+                ui.post { showFailure("重置失败：${e.message}") }
+            }
+        }, "opencode-reset").start()
     }
 
     private fun restartServer(message: String) {
@@ -710,12 +722,11 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
     private fun returnFromTerminal() {
         finishTerminalSession()
         if (OpenCodeServer.portOpen()) {
-            if (browser != null) showBrowser() else { settingsOpen = false; showWebView() }
+            if (browser != null) showBrowser() else showWebView()
             return
         }
         if (generating) return
         generating = true
-        settingsOpen = false
         showStarting("正在连接 OpenCode 服务…", keepBrowser = true)
         Thread(Runnable {
             try {
@@ -913,7 +924,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
         Installer.ensureWorkDir(this)
         Installer.ensureBinaryLink(this)
         browser?.onPause()
-        settingsOpen = false
+        layer = Layer.TERMINAL
         val palette = Palette(ThemeStore.isDark(this))
         val args = ProotLauncher.terminalArgs(this)
         val env = ProotLauncher.env(this)
@@ -945,22 +956,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             setTextColor(palette.danger)
             textSize = 14f
             setPadding(dp(10), dp(8), dp(10), dp(8))
-            setOnClickListener {
-                AlertDialog.Builder(this@MainActivity)
-                    .setTitle("重置容器")
-                    .setMessage("将清空 Alpine rootfs 与已下载的 OpenCode，密码保留。确定吗？")
-                    .setPositiveButton("重置") { _, _ ->
-                        finishTerminalSession()
-                        showStarting("正在重置容器…")
-                        Thread {
-                            Installer.resetContainer(this@MainActivity)
-                            generating = false
-                            ui.post { beginProvisioning() }
-                        }.start()
-                    }
-                    .setNegativeButton("取消", null)
-                    .show()
-            }
+            setOnClickListener { confirmResetContainer() }
         })
         column.addView(bar, LinearLayout.LayoutParams(MATCH, WRAP))
         column.addView(view, LinearLayout.LayoutParams(MATCH, 0, 1f))
@@ -975,19 +971,20 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
     }
 
     override fun onBackPressed() {
-        if (settingsOpen) {
-            closeSettings()
-            return
+        when (layer) {
+            Layer.SETTINGS -> {
+                closeSettings()
+                return
+            }
+            Layer.TERMINAL -> {
+                returnFromTerminal()
+                return
+            }
+            Layer.BROWSER -> {
+                if (browser?.onBack() == true) return
+            }
+            Layer.STARTING, Layer.SETUP -> {}
         }
-        if (terminalView != null) {
-            returnFromTerminal()
-            return
-        }
-        if (generating) {
-            moveTaskToBack(true)
-            return
-        }
-        if (browser?.onBack() == true) return
         moveTaskToBack(true)
     }
 
