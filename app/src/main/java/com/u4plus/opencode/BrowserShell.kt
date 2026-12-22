@@ -153,9 +153,10 @@ class BrowserShell(
         if (url.isEmpty()) return
         if (!newTab) {
             val tab = activeTab()
-            if (tab != null && !tab.home && tab.webView != null) {
+            val web = tab?.webView
+            if (tab != null && !tab.home && web != null) {
                 tab.url = url
-                tab.webView.loadUrl(url)
+                web.loadUrl(url)
                 return
             }
         }
