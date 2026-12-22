@@ -22,6 +22,7 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.webkit.HttpAuthHandler
 import android.webkit.WebSettings
@@ -240,7 +241,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
 
     // ------------------------------------------------------------ starting screen
 
-    private fun showStarting(text: String) {
+    private fun showStarting(message: String) {
         browser?.destroy()
         browser = null
         webView = null
@@ -274,7 +275,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             indeterminateTintList = ColorStateList.valueOf(palette.accent)
         }, LinearLayout.LayoutParams(MATCH, WRAP))
         val tv = TextView(this).apply {
-            this.text = text
+            this.text = message
             setTextColor(palette.text)
             textSize = 14f
             gravity = Gravity.CENTER
