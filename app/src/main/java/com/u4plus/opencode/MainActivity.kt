@@ -520,6 +520,56 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             textSize = 14f
             gravity = Gravity.CENTER
         })
+
+        // Masked credentials card: shows account and masked password, tap to copy both.
+        val credentials = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(12))
+            background = ripple(palette.surfaceAlt, dp(16), withAlpha(palette.text, 24), palette.border, dp(1))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("OpenCode", "账号：opencode\n密码：$password"))
+                Toast.makeText(this@MainActivity, "已复制账号与密码", Toast.LENGTH_SHORT).show()
+            }
+        }
+        credentials.addView(TextView(this).apply {
+            text = "远程访问凭据"
+            setTextColor(palette.muted)
+            textSize = 11f
+            setTypeface(typeface, Typeface.BOLD)
+        })
+        fun credentialRow(label: String, value: String) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(6), 0, 0)
+            }
+            row.addView(TextView(this).apply {
+                text = label
+                setTextColor(palette.muted)
+                textSize = 13f
+                layoutParams = LinearLayout.LayoutParams(dp(48), WRAP)
+            })
+            row.addView(TextView(this).apply {
+                text = value
+                setTextColor(palette.text)
+                textSize = 14f
+                setTypeface(typeface, Typeface.BOLD)
+            })
+            credentials.addView(row, LinearLayout.LayoutParams(MATCH, WRAP))
+        }
+        credentialRow("账号", "opencode")
+        credentialRow("密码", "••••••••")
+        credentials.addView(TextView(this).apply {
+            text = "点击复制账号与密码"
+            setTextColor(palette.accent)
+            textSize = 11f
+            setPadding(0, dp(8), 0, 0)
+        })
+        card.addView(credentials, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(14) })
+
         card.addView(TextView(this).apply {
             text = "⚠ 请妥善保管密码；忘记密码后只能重置容器或在终端修改。"
             setTextColor(palette.warning)
@@ -844,15 +894,14 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
 
     private fun showRemoteDialog() {
         val ips = lanAddresses()
-        val urls = if (ips.isEmpty()) "（未检测到局域网地址）" else ips.joinToString("\n") { "http://$it:4096" }
-        val msg = "同一局域网的电脑/手机可打开：\n$urls\n\n账号：opencode\n密码：$password"
+        val msg = if (ips.isEmpty()) "（未检测到局域网地址）" else ips.joinToString("\n") { "http://$it:4096" }
         AlertDialog.Builder(this)
             .setTitle("远程访问")
             .setMessage(msg)
             .setPositiveButton("复制") { _, _ ->
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("OpenCode", msg))
-                Toast.makeText(this, "已复制", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "已复制地址", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("关闭", null)
             .show()
