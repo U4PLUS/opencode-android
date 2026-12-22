@@ -9,6 +9,7 @@ import android.content.Context
 object ProotLauncher {
     private fun base(context: Context): List<String> {
         val files = context.filesDir.absolutePath
+        val work = if (Installer.ensureWorkDir(context)) "/sdcard/opencode" else "/root"
         return listOf(
             "$files/usr/bin/proot",
             "--link2symlink",
@@ -21,7 +22,7 @@ object ProotLauncher {
             "-b", "/sdcard",
             "-b", "/storage/emulated/0",
             "-b", "$files/etc/resolv.conf:/etc/resolv.conf",
-            "-w", "/root"
+            "-w", work
         )
     }
 
@@ -41,8 +42,8 @@ object ProotLauncher {
         "LANG=C.UTF-8",
         "PATH=/root/.opencode/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
         "OPENCODE_PASSWORD=$password",
-        "/root/.opencode/bin/opencode", "serve",
-        "--hostname", "0.0.0.0", "--port", "4096"
+        "/bin/sh", "-c",
+        "echo \$\$ > /root/.opencode/server.pid; exec /root/.opencode/bin/opencode serve --hostname 0.0.0.0 --port 4096"
     )).toTypedArray()
 
     fun env(context: Context): Array<String> {

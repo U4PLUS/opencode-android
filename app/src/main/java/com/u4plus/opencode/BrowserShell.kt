@@ -41,12 +41,13 @@ import java.util.Locale
  */
 class BrowserShell(
     private val activity: Activity,
-    private val password: String,
+    private var password: String,
     initialDark: Boolean,
     private val onPaletteChanged: (Palette) -> Unit,
     private val onRemote: () -> Unit,
     private val onUpdate: () -> Unit,
-    private val onTerminal: () -> Unit
+    private val onTerminal: () -> Unit,
+    private val onSettings: () -> Unit
 ) {
     var palette: Palette = Palette(initialDark)
         private set
@@ -317,6 +318,7 @@ class BrowserShell(
         )
         item("检查更新") { onUpdate() }
         item("远程访问") { onRemote() }
+        item("设置") { onSettings() }
         item("终端") { onTerminal() }
         popup.contentView = box
         popup.width = activity.dp(220)
@@ -409,8 +411,8 @@ class BrowserShell(
             LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = activity.dp(10) }
         )
         box.addView(
-            shortcut("o", "opencode.ai", "官网与账号", palette.text) {
-                openUrl("https://opencode.ai/")
+            shortcut("o", "opencode.ai", "控制台与工作区", palette.text) {
+                openUrl("https://opencode.ai/console/workspace")
             },
             LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = activity.dp(10) }
         )
@@ -601,6 +603,24 @@ class BrowserShell(
     private fun hostTitle(url: String): String {
         val host = Uri.parse(url).host ?: return url
         return host.removePrefix("www.")
+    }
+
+    /** Updates the password used by the local tab's URL token and auth handler. */
+    fun updatePassword(newPassword: String) {
+        password = newPassword
+        reloadLocal()
+    }
+
+    /** Reloads the pinned local OpenCode tab so it picks up the new token. */
+    fun reloadLocal() {
+        val tab = tabs.firstOrNull { it.pinned }
+        if (tab == null) {
+            openLocalTab()
+            return
+        }
+        tab.url = localUrl()
+        tab.webView?.loadUrl(tab.url)
+        selectTab(tab.id)
     }
 
     // ------------------------------------------------------------------ theme

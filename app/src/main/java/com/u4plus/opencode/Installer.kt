@@ -3,20 +3,25 @@ package com.u4plus.opencode
 import android.content.Context
 import android.content.res.AssetManager
 import android.net.ConnectivityManager
+import android.os.Environment
+import android.system.Os
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.InputStream
+import java.nio.file.Files
 import java.util.zip.GZIPInputStream
 
 /**
  * First-run setup: PRoot bootstrap, Alpine rootfs and the opencode binary.
- * The password lives in SharedPreferences and is never offered for editing in the UI.
+ * The password lives in SharedPreferences and can be changed from the settings page
+ * (which restarts the service with the new password).
  */
 object Installer {
     private const val PREFS = "opencode"
     private const val KEY_PASSWORD = "password"
     private const val MARKER = ".base-v1"
     private const val TUNA_BASE = "https://mirrors.tuna.tsinghua.edu.cn/alpine"
+    private const val LINK_TARGET = "../../../root/.opencode/bin/opencode"
     const val OPENCODE_VERSION = "v2.6.6"
     const val OPENCODE_URL =
         "https://gh-proxy.org/https://github.com/sst/opencode/releases/download/$OPENCODE_VERSION/opencode-linux-arm64-musl.tar.gz"
@@ -32,6 +37,32 @@ object Installer {
 
     fun binary(context: Context): File =
         File(context.filesDir, "rootfs/root/.opencode/bin/opencode")
+
+    /** Host directory mounted as /sdcard inside the container (accessible to file managers). */
+    fun workDir(context: Context): File =
+        File(Environment.getExternalStorageDirectory(), "opencode")
+
+    fun ensureWorkDir(context: Context): Boolean = runCatching {
+        val dir = workDir(context)
+        if (!dir.isDirectory) dir.mkdirs()
+        dir.isDirectory
+    }.getOrDefault(false)
+
+    /**
+     * Exposes the binary on PATH inside the container: /usr/local/bin/opencode ->
+     * ../../../root/.opencode/bin/opencode (relative link, so it follows the rootfs).
+     */
+    fun ensureBinaryLink(context: Context) {
+        val rootfs = File(context.filesDir, "rootfs")
+        if (!rootfs.isDirectory) return
+        runCatching {
+            val link = File(rootfs, "usr/local/bin/opencode")
+            link.parentFile?.mkdirs()
+            val existing = link.exists() || runCatching { Files.isSymbolicLink(link.toPath()) }.getOrDefault(false)
+            if (existing) link.delete()
+            Os.symlink(LINK_TARGET, link.absolutePath)
+        }.onFailure { Logs.e(context, "install", "create opencode symlink failed", it) }
+    }
 
     /** Version marker of the installed executable; bumping OPENCODE_VERSION reinstalls it. */
     fun binaryVersion(context: Context): String? =
@@ -85,6 +116,8 @@ object Installer {
             "$TUNA_BASE/v$version/main\n$TUNA_BASE/v$version/community\n"
         )
         writeResolvConf(context)
+        ensureWorkDir(context)
+        ensureBinaryLink(context)
     }
 
     /** Unpacks the bundled opencode archive (full flavor). */
@@ -97,6 +130,7 @@ object Installer {
             exe.copyTo(binary(context), overwrite = true)
         }
         binary(context).setExecutable(true, false)
+        ensureBinaryLink(context)
         markBinaryVersion(context)
     }
 
@@ -111,6 +145,7 @@ object Installer {
         val exe = findBinary(dir) ?: throw IllegalStateException("opencode binary missing")
         if (exe != binary(context)) exe.copyTo(binary(context), overwrite = true)
         binary(context).setExecutable(true, false)
+        ensureBinaryLink(context)
         markBinaryVersion(context)
     }
 
@@ -122,12 +157,13 @@ object Installer {
 
     /** Stops the server and wipes the container; the password is kept. */
     fun resetContainer(context: Context) {
-        OpenCodeServer.stop()
+        OpenCodeServer.stop(context)
         val files = context.filesDir
         File(files, MARKER).delete()
         File(files, "rootfs").deleteRecursively()
         File(files, "usr").deleteRecursively()
         File(files, "tmp").deleteRecursively()
+        File(files, "tmp-server").deleteRecursively()
         File(files, "cache").deleteRecursively()
         File(files, "logs/opencode-server.log").delete()
         File(files, "opencode.version").delete()
