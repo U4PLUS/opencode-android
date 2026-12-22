@@ -537,14 +537,15 @@ class BrowserShell(
                 isUserGesture: Boolean,
                 resultMsg: Message?
             ): Boolean {
-                val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                val msg = resultMsg ?: return false
+                val transport = msg.obj as? WebView.WebViewTransport ?: return false
                 if (tabs.size >= MAX_TABS) closeLeastRecentlyUsed()
                 val newId = nextId++
                 val newWeb = newWebView(newId)
                 val tab = Tab(newId, "新标签", "", newWeb)
                 tabs.add(tab)
                 transport.webView = newWeb
-                resultMsg.sendToTarget()
+                msg.sendToTarget()
                 selectTab(newId)
                 return true
             }
