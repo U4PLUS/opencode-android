@@ -50,6 +50,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
     private lateinit var content: FrameLayout
     private var screen: View? = null
     private var webView: WebView? = null
+    private var browser: BrowserShell? = null
     private var terminalView: TerminalView? = null
     private var session: TerminalSession? = null
     private lateinit var extraKeys: ExtraKeysBar
@@ -64,12 +65,13 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        val palette = Palette(ThemeStore.isDark(this))
+        root = FrameLayout(this).apply { setBackgroundColor(palette.bg) }
         val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.BLACK)
+            setBackgroundColor(palette.bg)
         }
-        content = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        content = FrameLayout(this).apply { setBackgroundColor(palette.bg) }
         extraKeys = ExtraKeysBar(this).apply {
             visibility = View.GONE
             listener = this@MainActivity
@@ -84,6 +86,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
         )
         setContentView(root)
+        applyBars(palette)
         // Track IME visibility so a tap can reopen the keyboard without toggling it away.
         root.viewTreeObserver.addOnGlobalLayoutListener {
             root.getWindowVisibleDisplayFrame(visibleFrame)
@@ -122,6 +125,8 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
     // ---------------------------------------------------------------- setup screen
 
     private fun showSetup() {
+        browser?.destroy()
+        browser = null
         webView = null
         terminalView = null
         val box = LinearLayout(this).apply {
@@ -193,6 +198,8 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
     // ------------------------------------------------------------ starting screen
 
     private fun showStarting(text: String) {
+        browser?.destroy()
+        browser = null
         webView = null
         terminalView = null
         val box = LinearLayout(this).apply {
@@ -348,59 +355,39 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
 
     private fun showWebView() {
         if (password.isEmpty()) { showSetup(); return }
-        val web = WebView(this)
-        web.settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            databaseEnabled = true
-            mediaPlaybackRequiresUserGesture = false
-            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-            allowFileAccess = false
-            allowContentAccess = false
-        }
-        web.webViewClient = object : WebViewClient() {
-            override fun onReceivedHttpAuthRequest(
-                view: WebView?, handler: HttpAuthHandler?, host: String?, realm: String?
-            ) {
-                handler?.proceed("opencode", password)
-            }
-        }
-        // OpenCode Web is a WASM SPA that authenticates its own /api requests with
-        // a stored Basic token; WebView's HTTP auth callback alone does not cover
-        // those fetches. Hand the token to the frontend once via ?password=; it
-        // validates it, persists it, and strips it from the URL immediately.
-        web.loadUrl("http://127.0.0.1:4096/?password=" + Uri.encode(password))
-        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val bar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.parseColor("#101418"))
-            setPadding(dp(10), dp(4), dp(4), dp(4))
-        }
-        bar.addView(TextView(this).apply {
-            text = "OpenCode"
-            setTextColor(Color.parseColor("#7EE787"))
-            textSize = 15f
-            setTypeface(typeface, Typeface.BOLD)
-        }, LinearLayout.LayoutParams(0, WRAP, 1f))
-        fun btn(label: String, action: () -> Unit) = TextView(this).apply {
-            text = label
-            setTextColor(Color.parseColor("#80DEEA"))
-            textSize = 13f
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-            setOnClickListener { action() }
-        }
-        bar.addView(btn("远程访问") { showRemoteDialog() })
-        bar.addView(btn("更新") { checkForUpdates(false) })
-        bar.addView(btn("终端") { showTerminal() })
-        column.addView(bar, LinearLayout.LayoutParams(MATCH, WRAP))
-        column.addView(web, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        browser?.destroy()
+        val shell = BrowserShell(
+            this,
+            password,
+            ThemeStore.isDark(this),
+            onPaletteChanged = { palette ->
+                root.setBackgroundColor(palette.bg)
+                content.setBackgroundColor(palette.bg)
+                applyBars(palette)
+            },
+            onRemote = { showRemoteDialog() },
+            onUpdate = { checkForUpdates(false) },
+            onTerminal = { showTerminal() }
+        )
+        browser = shell
+        webView = null
         terminalView = null
         session?.finishIfRunning()
         session = null
-        setScreen(column, false)
-        webView = web
+        setScreen(shell.view, false)
+        shell.onResume()
         ui.postDelayed({ checkForUpdates(true) }, 2000)
+    }
+
+    /** Reattaches the existing browser shell after the terminal overlay. */
+    private fun showBrowser() {
+        val shell = browser
+        if (shell != null) {
+            setScreen(shell.view, false)
+            shell.onResume()
+            return
+        }
+        showWebView()
     }
 
     // --------------------------------------------------------------- app update
@@ -583,7 +570,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             setOnClickListener {
                 session?.finishIfRunning()
                 session = null
-                if (OpenCodeServer.portOpen()) showWebView() else beginProvisioning()
+                if (OpenCodeServer.portOpen()) showBrowser() else beginProvisioning()
             }
         }, LinearLayout.LayoutParams(0, WRAP, 1f))
         bar.addView(TextView(this).apply {
@@ -626,13 +613,26 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             session?.finishIfRunning()
             session = null
             terminalView = null
-            if (OpenCodeServer.portOpen()) showWebView() else beginProvisioning()
+            if (OpenCodeServer.portOpen()) showBrowser() else beginProvisioning()
             return
         }
+        if (browser?.onBack() == true) return
         moveTaskToBack(true)
     }
 
+    override fun onResume() {
+        super.onResume()
+        browser?.onResume()
+    }
+
+    override fun onPause() {
+        browser?.onPause()
+        super.onPause()
+    }
+
     override fun onDestroy() {
+        browser?.destroy()
+        browser = null
         session?.finishIfRunning()
         super.onDestroy()
     }
