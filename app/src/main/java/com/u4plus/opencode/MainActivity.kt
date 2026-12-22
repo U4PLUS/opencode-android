@@ -6,6 +6,7 @@ import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.res.ColorStateList
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -30,6 +31,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -129,51 +131,84 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
         browser = null
         webView = null
         terminalView = null
-        val box = LinearLayout(this).apply {
+        statusLabel = null
+        val palette = Palette(ThemeStore.isDark(this))
+        applyBars(palette)
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            setBackgroundColor(palette.bg)
+        }
+        val center = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dp(24), dp(24), dp(24), dp(24))
-            setBackgroundColor(Color.parseColor("#101418"))
+            setPadding(dp(20), dp(28), dp(20), dp(28))
         }
-        box.addView(TextView(this).apply {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(24), dp(22), dp(22))
+            background = rounded(palette.surface, dp(22), palette.border, dp(1))
+        }
+        card.addView(TextView(this).apply {
             text = "OpenCode"
-            setTextColor(Color.parseColor("#7EE787"))
-            textSize = 24f
-            gravity = Gravity.CENTER
-        })
-        box.addView(TextView(this).apply {
-            text = "首次使用请设定 OpenCode 服务密码。\n远程访问时使用：账号 opencode + 该密码。"
-            setTextColor(Color.parseColor("#DDDDDD"))
-            textSize = 14f
-            gravity = Gravity.CENTER
-            setPadding(0, dp(12), 0, dp(12))
-        })
-        box.addView(TextView(this).apply {
-            text = "⚠ 本密码仅在此处可设置，设置完成后不可更改\n（没有提供别的更改方式，除非使用终端改）"
-            setTextColor(Color.parseColor("#FFB300"))
-            textSize = 14f
+            setTextColor(palette.accent)
+            textSize = 28f
             setTypeface(typeface, Typeface.BOLD)
             gravity = Gravity.CENTER
-            setPadding(dp(8), dp(10), dp(8), dp(14))
         })
-        val p1 = EditText(this).apply {
-            hint = "设定密码"
+        card.addView(TextView(this).apply {
+            text = "OpenCode for Android"
+            setTextColor(palette.muted)
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setPadding(0, dp(4), 0, dp(18))
+        })
+        card.addView(TextView(this).apply {
+            text = "首次使用请设定 OpenCode 服务密码。\n远程访问时使用：账号 opencode + 该密码。"
+            setTextColor(palette.text)
+            textSize = 14f
+            gravity = Gravity.CENTER
+        })
+        card.addView(TextView(this).apply {
+            text = "⚠ 本密码仅在此处可设置，设置完成后不可更改\n（没有提供别的更改方式，除非使用终端改）"
+            setTextColor(palette.warning)
+            textSize = 13f
+            setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = rounded(
+                withAlpha(palette.warning, 22),
+                dp(14),
+                withAlpha(palette.warning, 90),
+                dp(1)
+            )
+        }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(16) })
+
+        fun passwordField(hintText: String): EditText = EditText(this).apply {
+            hint = hintText
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.parseColor("#888888"))
+            setTextColor(palette.text)
+            setHintTextColor(palette.muted)
+            textSize = 14f
             isSingleLine = true
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = rounded(palette.surfaceAlt, dp(14), palette.border, dp(1))
         }
-        val p2 = EditText(this).apply {
-            hint = "再次输入确认"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.parseColor("#888888"))
-            isSingleLine = true
-        }
-        box.addView(p1, LinearLayout.LayoutParams(MATCH, WRAP))
-        box.addView(p2, LinearLayout.LayoutParams(MATCH, WRAP))
-        box.addView(Button(this).apply {
+        val p1 = passwordField("设定密码（至少 4 位）")
+        val p2 = passwordField("再次输入确认")
+        card.addView(p1, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(18) })
+        card.addView(p2, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) })
+
+        card.addView(TextView(this).apply {
             text = "设置密码并启动"
+            gravity = Gravity.CENTER
+            setTextColor(palette.onAccent)
+            textSize = 15f
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(dp(14), dp(13), dp(14), dp(13))
+            background = ripple(palette.accent, dp(14), withAlpha(palette.onAccent, 40))
+            isClickable = true
+            isFocusable = true
             setOnClickListener {
                 val a = p1.text.toString()
                 val b = p2.text.toString()
@@ -190,8 +225,16 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
                 password = a
                 beginProvisioning()
             }
-        }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(12) })
-        val scroll = ScrollView(this).apply { addView(box) }
+        }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(16) })
+        card.addView(TextView(this).apply {
+            text = "密码只保存在本机；应用内不提供修改入口。"
+            setTextColor(palette.muted)
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setPadding(0, dp(12), 0, 0)
+        })
+        center.addView(card, LinearLayout.LayoutParams(MATCH, WRAP))
+        scroll.addView(center, ViewGroup.LayoutParams(MATCH, MATCH))
         setScreen(scroll, false)
     }
 
@@ -202,35 +245,54 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
         browser = null
         webView = null
         terminalView = null
-        val box = LinearLayout(this).apply {
+        val palette = Palette(ThemeStore.isDark(this))
+        applyBars(palette)
+        val screenRoot = FrameLayout(this).apply { setBackgroundColor(palette.bg) }
+        val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(32), dp(32), dp(32), dp(32))
-            setBackgroundColor(Color.parseColor("#101418"))
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(22), dp(24), dp(22), dp(22))
+            background = rounded(palette.surface, dp(22), palette.border, dp(1))
         }
-        val title = TextView(this).apply {
-            this.text = "OpenCode 启动中"
-            setTextColor(Color.parseColor("#7EE787"))
-            textSize = 20f
+        card.addView(TextView(this).apply {
+            text = "OpenCode"
+            setTextColor(palette.accent)
+            textSize = 28f
+            setTypeface(typeface, Typeface.BOLD)
             gravity = Gravity.CENTER
-        }
+        })
+        card.addView(TextView(this).apply {
+            text = "启动中"
+            setTextColor(palette.text)
+            textSize = 16f
+            setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(10), 0, dp(14))
+        })
+        card.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = true
+            indeterminateTintList = ColorStateList.valueOf(palette.accent)
+        }, LinearLayout.LayoutParams(MATCH, WRAP))
         val tv = TextView(this).apply {
             this.text = text
-            setTextColor(Color.parseColor("#CCCCCC"))
+            setTextColor(palette.text)
             textSize = 14f
             gravity = Gravity.CENTER
-            setPadding(0, dp(18), 0, dp(18))
+            setPadding(0, dp(16), 0, dp(6))
+            minHeight = dp(40)
         }
         statusLabel = tv
-        box.addView(title, LinearLayout.LayoutParams(MATCH, WRAP))
-        box.addView(tv, LinearLayout.LayoutParams(MATCH, WRAP))
-        box.addView(TextView(this).apply {
-            this.text = "启动中界面会保持显示；超过 40 秒仍未就绪或启动失败会弹出选项。"
-            setTextColor(Color.parseColor("#777777"))
+        card.addView(tv, LinearLayout.LayoutParams(MATCH, WRAP))
+        card.addView(TextView(this).apply {
+            text = "启动中界面会保持显示；超过 40 秒仍未就绪或启动失败会弹出选项。"
+            setTextColor(palette.muted)
             textSize = 12f
             gravity = Gravity.CENTER
-        }, LinearLayout.LayoutParams(MATCH, WRAP))
-        setScreen(box, false)
+        })
+        screenRoot.addView(card, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER).apply {
+            setMargins(dp(20), 0, dp(20), 0)
+        })
+        setScreen(screenRoot, false)
     }
 
     private fun status(text: String) {
