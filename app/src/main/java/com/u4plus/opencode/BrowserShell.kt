@@ -30,6 +30,8 @@ import android.widget.TextView
 import android.widget.Toast
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import org.json.JSONObject
+import org.json.JSONTokener
 import java.util.Locale
 
 /**
@@ -42,7 +44,7 @@ import java.util.Locale
 class BrowserShell(
     private val activity: Activity,
     private var password: String,
-    initialDark: Boolean,
+    initialPalette: Palette,
     private val onPaletteChanged: (Palette) -> Unit,
     private val onRemote: () -> Unit,
     private val onUpdate: () -> Unit,
@@ -50,7 +52,7 @@ class BrowserShell(
     private val onSettings: () -> Unit,
     private val onDownload: (String, String?, String?, String?, Long) -> Unit
 ) {
-    var palette: Palette = Palette(initialDark)
+    var palette: Palette = initialPalette
         private set
 
     val view: View
@@ -650,17 +652,85 @@ class BrowserShell(
 
     private fun syncTheme(view: WebView?) {
         view ?: return
-        view.evaluateJavascript(
-            "(function(){try{var e=document.body||document.documentElement;" +
-                "var c=getComputedStyle(e).backgroundColor;" +
-                "if(!c||c==='rgba(0, 0, 0, 0)')c=getComputedStyle(document.documentElement).backgroundColor;" +
-                "return c||'';}catch(e){return '';}})()"
-        ) { raw ->
-            val color = parseCssColor(raw) ?: return@evaluateJavascript
-            val dark = luminance(color) < 0.5
-            if (dark != palette.dark) {
-                palette = Palette(dark)
-                ThemeStore.save(activity, dark)
+        val script = """
+            (function(){try{
+              var root=document.documentElement;
+              var body=document.body||root;
+              var cs=getComputedStyle(root);
+              var probe=document.getElementById('__oc_theme_probe');
+              if(!probe){
+                probe=document.createElement('span');
+                probe.id='__oc_theme_probe';
+                probe.style.cssText='position:fixed;left:-9999px;top:-9999px;visibility:hidden;pointer-events:none';
+                body.appendChild(probe);
+              }
+              function raw(name){var v=cs.getPropertyValue(name);return v?String(v).trim():'';}
+              function norm(v){
+                if(!v)return '';
+                if(!window.CSS||!CSS.supports||!CSS.supports('color',v))return '';
+                probe.style.color='';
+                probe.style.color=v;
+                var c=getComputedStyle(probe).color;
+                return c&&c!=='rgba(0, 0, 0, 0)'?c:'';
+              }
+              function pick(names,fallback){
+                for(var i=0;i<names.length;i++){var n=norm(raw(names[i]));if(n)return n;}
+                return fallback||'';
+              }
+              function styleColor(el,prop){
+                var c=getComputedStyle(el)[prop];
+                return norm(c);
+              }
+              var bodyBg=styleColor(body,'backgroundColor');
+              if(!bodyBg||bodyBg==='rgba(0, 0, 0, 0)')bodyBg=styleColor(root,'backgroundColor');
+              var bg=pick(['--background-base','--v2-background-bg-base','--oc-bg'],bodyBg);
+              var text=pick(['--text-strong','--text-base','--v2-text-text-base','--oc-text-strong'],styleColor(body,'color'));
+              var surface=pick(['--background-stronger','--background-strong','--surface-raised-stronger','--surface-raised-strong','--surface-float-base','--v2-background-bg-layer-01','--oc-card'],'');
+              var surfaceAlt=pick(['--surface-raised-base','--background-weak','--surface-weak','--surface-inset-base','--v2-background-bg-layer-02','--oc-card'],'');
+              var border=pick(['--border-weak-base','--border-base','--v2-border-border-base','--oc-border-weak'],'');
+              var muted=pick(['--text-base','--text-weak','--v2-text-text-muted','--oc-text-base'],'');
+              var accent=pick(['--v2-text-text-accent','--text-interactive-base','--border-selected','--icon-interactive-base','--v2-background-bg-accent','--button-primary-base'],'');
+              var danger=pick(['--text-critical-base','--border-critical-base','--v2-state-fg-danger','--oc-error'],'');
+              var scheme=((cs.colorScheme||'')+' '+(getComputedStyle(body).colorScheme||'')).toLowerCase();
+              if(scheme.indexOf('dark')>=0)scheme='dark';
+              else if(scheme.indexOf('light')>=0)scheme='light';
+              else scheme='';
+              return JSON.stringify({bg:bg,surface:surface,surfaceAlt:surfaceAlt,border:border,text:text,muted:muted,accent:accent,danger:danger,scheme:scheme});
+            }catch(e){return '';}})()
+        """.trimIndent()
+        view.evaluateJavascript(script) { raw ->
+            val jsonText = try {
+                (JSONTokener(raw).nextValue() as? String) ?: raw
+            } catch (e: Exception) {
+                raw
+            }
+            if (jsonText.isBlank()) return@evaluateJavascript
+            val obj = try {
+                JSONObject(jsonText)
+            } catch (e: Exception) {
+                return@evaluateJavascript
+            }
+            val bg = parseCssColor(obj.optString("bg")) ?: return@evaluateJavascript
+            val scheme = obj.optString("scheme").lowercase(Locale.ROOT)
+            val dark = when {
+                scheme.contains("dark") -> true
+                scheme.contains("light") -> false
+                else -> colorLuminance(bg) < 0.5
+            }
+            val next = Palette.fromTheme(
+                dark = dark,
+                bg = bg,
+                surface = parseCssColor(obj.optString("surface")),
+                surfaceAlt = parseCssColor(obj.optString("surfaceAlt")),
+                border = parseCssColor(obj.optString("border")),
+                text = parseCssColor(obj.optString("text")),
+                muted = parseCssColor(obj.optString("muted")),
+                accent = parseCssColor(obj.optString("accent")),
+                danger = parseCssColor(obj.optString("danger"))
+            )
+            if (next != palette) {
+                palette = next
+                ThemeStore.save(activity, next)
                 applyPalette()
             }
         }
@@ -669,18 +739,40 @@ class BrowserShell(
     private fun parseCssColor(raw: String?): Int? {
         if (raw.isNullOrBlank()) return null
         val text = raw.trim().trim('"')
-        val match = Regex("""rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)""").find(text) ?: return null
-        val r = match.groupValues[1].toIntOrNull() ?: return null
-        val g = match.groupValues[2].toIntOrNull() ?: return null
-        val b = match.groupValues[3].toIntOrNull() ?: return null
-        return Color.rgb(r.coerceIn(0, 255), g.coerceIn(0, 255), b.coerceIn(0, 255))
-    }
-
-    private fun luminance(color: Int): Double {
-        val r = Color.red(color) / 255.0
-        val g = Color.green(color) / 255.0
-        val b = Color.blue(color) / 255.0
-        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+        if (text.startsWith("#")) {
+            val hex = text.substring(1)
+            return when (hex.length) {
+                3 -> {
+                    val r = hex[0].toString().repeat(2).toIntOrNull(16) ?: return null
+                    val g = hex[1].toString().repeat(2).toIntOrNull(16) ?: return null
+                    val b = hex[2].toString().repeat(2).toIntOrNull(16) ?: return null
+                    Color.rgb(r, g, b)
+                }
+                4 -> {
+                    val r = hex[0].toString().repeat(2).toIntOrNull(16) ?: return null
+                    val g = hex[1].toString().repeat(2).toIntOrNull(16) ?: return null
+                    val b = hex[2].toString().repeat(2).toIntOrNull(16) ?: return null
+                    Color.rgb(r, g, b)
+                }
+                6, 8 -> {
+                    val r = hex.substring(0, 2).toIntOrNull(16) ?: return null
+                    val g = hex.substring(2, 4).toIntOrNull(16) ?: return null
+                    val b = hex.substring(4, 6).toIntOrNull(16) ?: return null
+                    Color.rgb(r, g, b)
+                }
+                else -> null
+            }
+        }
+        val match = Regex("""rgba?\(\s*([0-9.]+%?)\s*[,\s]\s*([0-9.]+%?)\s*[,\s]\s*([0-9.]+%?)""").find(text)
+            ?: return null
+        fun channel(value: String): Int {
+            return if (value.endsWith("%")) {
+                ((value.dropLast(1).toFloatOrNull() ?: 0f) * 2.55f).toInt().coerceIn(0, 255)
+            } else {
+                (value.toFloatOrNull() ?: 0f).toInt().coerceIn(0, 255)
+            }
+        }
+        return Color.rgb(match.groupValues[1].let(::channel), match.groupValues[2].let(::channel), match.groupValues[3].let(::channel))
     }
 
     private fun applyPalette() {
@@ -705,7 +797,7 @@ class BrowserShell(
 
     fun onResume() {
         handler.removeCallbacks(themePoll)
-        handler.postDelayed(themePoll, 2500)
+        handler.postDelayed(themePoll, 2000)
     }
 
     fun onPause() {
@@ -759,7 +851,7 @@ class BrowserShell(
         override fun run() {
             val tab = tabs.firstOrNull { it.pinned }
             if (tab != null && tab.id == activeId) syncTheme(tab.webView)
-            handler.postDelayed(this, 2500)
+            handler.postDelayed(this, 2000)
         }
     }
 

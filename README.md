@@ -1,8 +1,9 @@
 # OpenCode for Android
 
 把 OpenCode（当前内置 `v2.6.7`）通过 PRoot + Alpine 跑在 Android 上的独立 App（无需 Termux / root）。
-界面采用 Material Design 3 风格（深色/浅色主题自动跟随 OpenCode 页面），核心仍是 WebView，
-直接打开本机 `http://127.0.0.1:4096`。
+界面采用 Material Design 3 风格，核心仍是 WebView，直接打开本机 `http://127.0.0.1:4096`。
+原生外壳会自动检测 OpenCode 页面的主题配色（背景、卡片、文字、强调色与深浅模式），
+并动态同步顶部栏、标签页、终端按键栏和原生页面；首次运行使用中性的蓝灰配色。
 
 ## 两个 APK
 

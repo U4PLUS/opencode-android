@@ -73,14 +73,14 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val palette = Palette(ThemeStore.isDark(this))
+        val palette = ThemeStore.palette(this)
         root = FrameLayout(this).apply { setBackgroundColor(palette.bg) }
         val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(palette.bg)
         }
         content = FrameLayout(this).apply { setBackgroundColor(palette.bg) }
-        extraKeys = ExtraKeysBar(this, Palette(ThemeStore.isDark(this))).apply {
+        extraKeys = ExtraKeysBar(this, palette).apply {
             visibility = View.GONE
             listener = this@MainActivity
         }
@@ -156,7 +156,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
         webView = null
         terminalView = null
         statusLabel = null
-        val palette = Palette(ThemeStore.isDark(this))
+        val palette = ThemeStore.palette(this)
         applyBars(palette)
 
         val scroll = ScrollView(this).apply {
@@ -268,7 +268,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
     }
 
     private fun showWorkspaceInputDialog(onDone: (Boolean) -> Unit) {
-        val palette = Palette(ThemeStore.isDark(this))
+        val palette = ThemeStore.palette(this)
         val field = materialField(
             palette,
             "工作区路径",
@@ -312,7 +312,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
         webView = null
         terminalView = null
         layer = Layer.PERMISSION
-        val palette = Palette(ThemeStore.isDark(this))
+        val palette = ThemeStore.palette(this)
         applyBars(palette)
         val scroll = ScrollView(this).apply {
             isFillViewport = true
@@ -382,7 +382,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
         }
         terminalView = null
         layer = Layer.STARTING
-        val palette = Palette(ThemeStore.isDark(this))
+        val palette = ThemeStore.palette(this)
         applyBars(palette)
         val screenRoot = FrameLayout(this).apply { setBackgroundColor(palette.bg) }
         val card = materialCard(palette, radius = 28, padding = 24)
@@ -552,13 +552,19 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
     private fun showWebView() {
         if (password.isEmpty()) { showSetup(); return }
         browser?.destroy()
+        val currentPalette = ThemeStore.palette(this)
+        root.setBackgroundColor(currentPalette.bg)
+        content.setBackgroundColor(currentPalette.bg)
+        extraKeys.updatePalette(currentPalette)
+        applyBars(currentPalette)
         val shell = BrowserShell(
             this,
             password,
-            ThemeStore.isDark(this),
+            currentPalette,
             onPaletteChanged = { palette ->
                 root.setBackgroundColor(palette.bg)
                 content.setBackgroundColor(palette.bg)
+                extraKeys.updatePalette(palette)
                 applyBars(palette)
             },
             onRemote = { showRemoteDialog() },
@@ -601,7 +607,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
         }
         layer = Layer.SETTINGS
         browser?.onPause()
-        val palette = Palette(ThemeStore.isDark(this))
+        val palette = ThemeStore.palette(this)
         applyBars(palette)
         val scroll = ScrollView(this).apply {
             isFillViewport = true
@@ -971,7 +977,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             return
         }
         apk.delete()
-        val palette = Palette(ThemeStore.isDark(this))
+        val palette = ThemeStore.palette(this)
         val bar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             progressTintList = ColorStateList.valueOf(palette.accent)
@@ -1138,7 +1144,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
                 .getMimeTypeFromExtension(dest.extension.lowercase(Locale.ROOT))
             ?: "*/*"
 
-        val palette = Palette(ThemeStore.isDark(this))
+        val palette = ThemeStore.palette(this)
         val bar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             progressTintList = ColorStateList.valueOf(palette.accent)
@@ -1266,7 +1272,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
         Installer.ensureBinaryLink(this)
         browser?.onPause()
         layer = Layer.TERMINAL
-        val palette = Palette(ThemeStore.isDark(this))
+        val palette = ThemeStore.palette(this)
         val args = ProotLauncher.terminalArgs(this)
         val env = ProotLauncher.env(this)
         val view = TerminalView(this, null).apply {

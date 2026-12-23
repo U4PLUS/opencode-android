@@ -12,7 +12,7 @@ import android.widget.TextView
  * Termux-style two-row key bar. Every key has the same width so the grid stays even,
  * and presses animate (scale + highlight) the way Termux's own extra-keys row does.
  */
-class ExtraKeysBar(context: Context, private val palette: Palette) : LinearLayout(context) {
+class ExtraKeysBar(context: Context, initialPalette: Palette) : LinearLayout(context) {
 
     interface Listener {
         fun onExtraKey(text: String)
@@ -24,6 +24,8 @@ class ExtraKeysBar(context: Context, private val palette: Palette) : LinearLayou
 
     var listener: Listener? = null
 
+    private var palette: Palette = initialPalette
+    private val keyViews = mutableListOf<Pair<TextView, Key>>()
     private var ctrlActive = false
     private var altActive = false
     private var shiftActive = false
@@ -108,7 +110,17 @@ class ExtraKeysBar(context: Context, private val palette: Palette) : LinearLayou
             Toggle.SHIFT -> shiftKey = view
             null -> {}
         }
+        keyViews += view to key
         return view
+    }
+
+    fun updatePalette(newPalette: Palette) {
+        palette = newPalette
+        setBackgroundColor(palette.surface)
+        keyViews.forEach { (view, key) ->
+            view.setTextColor(idleText(key))
+            view.background = keyBackground(idleFill(key), palette.border, idleText(key))
+        }
     }
 
     private fun keyBackground(fill: Int, stroke: Int, textColor: Int): GradientDrawable =
