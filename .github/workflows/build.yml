@@ -139,7 +139,7 @@ jobs:
 
             - lite: small APK, downloads OpenCode v2.6.7 on first launch (SHA-256 verified)
             - full: ships OpenCode v2.6.7 inside the APK
-            - 全新 Material Design 3 界面：浅色/深色主题自动适配，启动、权限、设置、下载与浏览器外壳排版统一
+            - 全新 Material Design 3 界面：自动检测并动态跟随 OpenCode 页面主题配色（背景、卡片、文字、强调色与深浅模式），启动、权限、设置、下载与浏览器外壳排版统一
             - 内置下载器：网页下载链接可保存到 /sdcard/Download；已安装 1DM/ADM 时弹窗选择下载器
             - 首次启动可选择工作区位置（默认 /sdcard/opencode 或自定义），设置中可更改
             - 自动检查并申请存储权限；更新支持断点续传、APK SHA-256 与签名校验
