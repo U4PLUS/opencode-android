@@ -9,7 +9,7 @@ android {
     ndkVersion = "26.3.11579264"
 
     val appVersionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 1
-    val appVersionName = (project.findProperty("appVersionName") as String?) ?: "0.1.0"
+    val appVersionName = (project.findProperty("appVersionName") as String?) ?: "0.2.0"
 
     defaultConfig {
         applicationId = "com.u4plus.opencode"
@@ -45,12 +45,28 @@ android {
 
     buildFeatures { buildConfig = true }
 
+    // Signing materials never live in the public repository. CI provides them
+    // through repository secrets; local builds can use environment variables or
+    // Gradle properties (opencodeStoreFile/opencodeStorePassword/...).
+    val releaseStoreFile = System.getenv("KEYSTORE_FILE")
+        ?: (project.findProperty("opencodeStoreFile") as String?)
+        ?: "keystore/opencode.jks"
+    val releaseStorePassword = System.getenv("KEYSTORE_PASSWORD")
+        ?: (project.findProperty("opencodeStorePassword") as String?)
+        ?: ""
+    val releaseKeyAlias = System.getenv("KEY_ALIAS")
+        ?: (project.findProperty("opencodeKeyAlias") as String?)
+        ?: "opencode"
+    val releaseKeyPassword = System.getenv("KEY_PASSWORD")
+        ?: (project.findProperty("opencodeKeyPassword") as String?)
+        ?: ""
+
     signingConfigs {
         create("release") {
-            storeFile = rootProject.file("keystore/opencode.jks")
-            storePassword = "alpterm"
-            keyAlias = "alpterm"
-            keyPassword = "alpterm"
+            storeFile = rootProject.file(releaseStoreFile)
+            storePassword = releaseStorePassword
+            keyAlias = releaseKeyAlias
+            keyPassword = releaseKeyPassword
         }
     }
 

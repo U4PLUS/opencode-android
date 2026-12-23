@@ -15,13 +15,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Prepare signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          set -e
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "Missing repository secret KEYSTORE_BASE64" >&2
+            exit 1
+          fi
+          mkdir -p keystore
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > keystore/opencode.jks
+          chmod 600 keystore/opencode.jks
+
       - name: Compute version
         id: ver
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             name="${GITHUB_REF_NAME#v}"
           else
-            name="0.1.${GITHUB_RUN_NUMBER}"
+            name="0.2.${GITHUB_RUN_NUMBER}"
           fi
           echo "versionCode=${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
           echo "versionName=${name}" >> "$GITHUB_OUTPUT"
@@ -42,13 +55,20 @@ jobs:
       - name: Cache downloaded assets
         uses: actions/cache@v4
         with:
-          path: .cache
+          path: |
+            .cache
+            app/src/full/assets/opencode.tgz
           key: assets-${{ hashFiles('scripts/fetch-assets.sh') }}
 
       - name: Fetch assets
         run: bash scripts/fetch-assets.sh all
 
       - name: Build APKs
+        env:
+          KEYSTORE_FILE: keystore/opencode.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: >-
           gradle :app:assembleLiteRelease :app:assembleFullRelease
           -PappVersionCode=${{ steps.ver.outputs.versionCode }}
@@ -56,12 +76,15 @@ jobs:
           --no-daemon --stacktrace
 
       - name: Prepare release assets
+        id: assets
         run: |
           set -e
           out=app/build/outputs/apk
           cp "$out/lite/release/app-lite-release.apk" "$out/opencode-android.apk"
           cp "$out/full/release/app-full-release.apk" "$out/opencode-android-full.apk"
           ls -l "$out"/opencode-android*.apk
+          echo "sha256_lite=$(sha256sum "$out/opencode-android.apk" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "sha256_full=$(sha256sum "$out/opencode-android-full.apk" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Upload APKs
         uses: actions/upload-artifact@v4
@@ -79,12 +102,15 @@ jobs:
           body: |
             build: ${{ steps.ver.outputs.versionCode }}
             version: ${{ steps.ver.outputs.versionName }}
+            sha256-lite: ${{ steps.assets.outputs.sha256_lite }}
+            sha256-full: ${{ steps.assets.outputs.sha256_full }}
 
             Automated build of commit ${{ github.sha }}.
 
             OpenCode v2.6.7 for Android via PRoot + Alpine:
             - lite: small APK, downloads OpenCode v2.6.7 on first launch (SHA-256 verified)
             - full: bundles OpenCode v2.6.7 (~125 MB APK)
+            - built-in downloader (/sdcard/Download) with 1DM/ADM hand-off, custom workspace location, storage permission flow, resumable updates and foreground service.
 
             https://github.com/U4PLUS/opencode-android/releases/download/nightly/opencode-android.apk
             https://github.com/U4PLUS/opencode-android/releases/download/nightly/opencode-android-full.apk
@@ -106,11 +132,18 @@ jobs:
           body: |
             build: ${{ steps.ver.outputs.versionCode }}
             version: ${{ steps.ver.outputs.versionName }}
+            sha256-lite: ${{ steps.assets.outputs.sha256_lite }}
+            sha256-full: ${{ steps.assets.outputs.sha256_full }}
 
             Stable release bundling OpenCode v2.6.7 via PRoot + Alpine.
 
             - lite: small APK, downloads OpenCode v2.6.7 on first launch (SHA-256 verified)
             - full: ships OpenCode v2.6.7 inside the APK
+            - 内置下载器：网页下载链接可保存到 /sdcard/Download；已安装 1DM/ADM 时弹窗选择下载器
+            - 首次启动可选择工作区位置（默认 /sdcard/opencode 或自定义），设置中可更改
+            - 自动检查并申请存储权限；更新支持断点续传、APK SHA-256 与签名校验
+            - 前台服务通知保持 OpenCode 后台运行
+            - 注意：自本版本起发布签名密钥已轮换。如已安装 v0.1.0，请先卸载旧版再安装本版本（/sdcard 内的项目文件不受影响）。
 
             https://github.com/U4PLUS/opencode-android/releases/download/${{ github.ref_name }}/opencode-android.apk
             https://github.com/U4PLUS/opencode-android/releases/download/${{ github.ref_name }}/opencode-android-full.apk

@@ -9,7 +9,7 @@ import android.content.Context
 object ProotLauncher {
     private fun base(context: Context): List<String> {
         val files = context.filesDir.absolutePath
-        val work = if (Installer.ensureWorkDir(context)) "/sdcard/opencode" else "/root"
+        val work = Installer.containerWorkDir(context) ?: "/root"
         return listOf(
             "$files/usr/bin/proot",
             "--link2symlink",

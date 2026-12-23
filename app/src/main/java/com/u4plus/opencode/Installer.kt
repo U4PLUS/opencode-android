@@ -19,6 +19,8 @@ import java.util.zip.GZIPInputStream
 object Installer {
     private const val PREFS = "opencode"
     private const val KEY_PASSWORD = "password"
+    private const val KEY_WORK_DIR = "workspace_dir"
+    private const val KEY_WORKSPACE_CHOSEN = "workspace_chosen"
     private const val MARKER = ".base-v1"
     private const val TUNA_BASE = "https://mirrors.tuna.tsinghua.edu.cn/alpine"
     private const val LINK_TARGET = "../../../root/.opencode/bin/opencode"
@@ -39,15 +41,111 @@ object Installer {
     fun binary(context: Context): File =
         File(context.filesDir, "rootfs/root/.opencode/bin/opencode")
 
-    /** Host directory mounted as /sdcard inside the container (accessible to file managers). */
-    fun workDir(context: Context): File =
-        File(Environment.getExternalStorageDirectory(), "opencode")
+    /** Default project directory mounted as /sdcard/opencode in the container. */
+    fun workDir(context: Context): File {
+        val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_WORK_DIR, null)
+        return if (saved.isNullOrBlank()) defaultWorkDir() else File(saved)
+    }
+
+    fun defaultWorkDir(): File = File(Environment.getExternalStorageDirectory(), "opencode")
+
+    fun workDirChosen(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_WORKSPACE_CHOSEN, false)
+
+    /** Path shown to the user, using the familiar /sdcard prefix. */
+    fun displayPath(file: File): String {
+        val ext = Environment.getExternalStorageDirectory().absolutePath.trimEnd('/')
+        val path = file.absolutePath
+        return when {
+            path == ext -> "/sdcard"
+            path.startsWith("$ext/") -> "/sdcard/" + path.substring(ext.length + 1)
+            else -> path
+        }
+    }
+
+    fun displayWorkDir(context: Context): String = displayPath(workDir(context))
+
+    /**
+     * Normalizes a user supplied workspace path. Only directories under the
+     * primary external storage are accepted so PRoot can expose them as /sdcard.
+     */
+    fun normalizeWorkDir(raw: String): File {
+        val ext = Environment.getExternalStorageDirectory().canonicalFile
+        val text = raw.trim()
+        if (text.isEmpty()) throw IllegalArgumentException("请输入工作区路径")
+        var mapped = text
+        when {
+            mapped == "/sdcard" -> mapped = ext.absolutePath
+            mapped.startsWith("/sdcard/") -> mapped = ext.absolutePath + mapped.substring(7)
+            mapped == "/storage/emulated/0" -> mapped = ext.absolutePath
+            mapped.startsWith("/storage/emulated/0/") ->
+                mapped = ext.absolutePath + mapped.substring(19)
+            !mapped.startsWith("/") -> mapped = ext.absolutePath + "/" + mapped
+        }
+        val candidate = File(mapped).canonicalFile
+        val extPath = ext.path.trimEnd('/')
+        if (candidate.path != extPath && !candidate.path.startsWith("$extPath/")) {
+            throw IllegalArgumentException("工作区必须位于内部存储（/sdcard）下")
+        }
+        if (candidate.path == extPath) {
+            throw IllegalArgumentException("请选择 /sdcard 下的子文件夹作为工作区")
+        }
+        return candidate
+    }
+
+    /** Selects the default workspace and marks the first-run choice as done. */
+    fun useDefaultWorkDir(context: Context): Boolean {
+        return runCatching {
+            val dir = defaultWorkDir()
+            if (!dir.isDirectory && !dir.mkdirs()) {
+                false
+            } else {
+                context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                    .remove(KEY_WORK_DIR)
+                    .putBoolean(KEY_WORKSPACE_CHOSEN, true)
+                    .commit()
+                dir.isDirectory
+            }
+        }.getOrDefault(false)
+    }
+
+    /** Saves a custom workspace after validating and creating it. */
+    fun setWorkDir(context: Context, raw: String): File {
+        val dir = normalizeWorkDir(raw)
+        if (!dir.isDirectory && !dir.mkdirs()) {
+            throw IllegalArgumentException("无法创建目录：${displayPath(dir)}")
+        }
+        if (!dir.isDirectory) throw IllegalArgumentException("无法创建工作区目录")
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_WORK_DIR, dir.absolutePath)
+            .putBoolean(KEY_WORKSPACE_CHOSEN, true)
+            .commit()
+        return dir
+    }
 
     fun ensureWorkDir(context: Context): Boolean = runCatching {
         val dir = workDir(context)
         if (!dir.isDirectory) dir.mkdirs()
         dir.isDirectory
     }.getOrDefault(false)
+
+    /** Work directory as seen inside PRoot (under the /sdcard bind mount). */
+    fun containerWorkDir(context: Context): String? {
+        if (!ensureWorkDir(context)) return null
+        return runCatching {
+            val ext = Environment.getExternalStorageDirectory().canonicalFile
+            val dir = workDir(context).canonicalFile
+            val extPath = ext.path.trimEnd('/')
+            val path = dir.path
+            when {
+                path == extPath -> "/sdcard"
+                path.startsWith("$extPath/") -> "/sdcard/" + path.substring(extPath.length + 1)
+                else -> null
+            }
+        }.getOrNull()
+    }
 
     /**
      * Exposes the binary on PATH inside the container: /usr/local/bin/opencode ->
@@ -159,6 +257,7 @@ object Installer {
     /** Stops the server and wipes the container; the password is kept. */
     fun resetContainer(context: Context) {
         OpenCodeServer.stop(context)
+        ServerService.stop(context)
         val files = context.filesDir
         File(files, MARKER).delete()
         File(files, "rootfs").deleteRecursively()

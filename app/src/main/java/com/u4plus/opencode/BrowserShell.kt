@@ -47,7 +47,8 @@ class BrowserShell(
     private val onRemote: () -> Unit,
     private val onUpdate: () -> Unit,
     private val onTerminal: () -> Unit,
-    private val onSettings: () -> Unit
+    private val onSettings: () -> Unit,
+    private val onDownload: (String, String?, String?, String?, Long) -> Unit
 ) {
     var palette: Palette = Palette(initialDark)
         private set
@@ -305,6 +306,7 @@ class BrowserShell(
         item("刷新") { web?.reload() }
         item("主页") { openHome() }
         item("输入网址") { showUrlDialog() }
+        item("下载链接") { showDownloadDialog() }
         item("在系统浏览器打开") {
             val tab = activeTab()
             val current = tab?.webView?.url ?: tab?.url
@@ -357,6 +359,38 @@ class BrowserShell(
             .setTitle("输入网址")
             .setView(wrap)
             .setPositiveButton("打开") { _, _ -> openUrl(input.text.toString()) }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun showDownloadDialog() {
+        val input = EditText(activity).apply {
+            hint = "https://example.com/file.zip"
+            setHintTextColor(palette.muted)
+            setTextColor(palette.text)
+            textSize = 14f
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            setPadding(activity.dp(12), activity.dp(10), activity.dp(12), activity.dp(10))
+            background = rounded(palette.surfaceAlt, activity.dp(12), palette.border, activity.dp(1))
+        }
+        val wrap = FrameLayout(activity).apply {
+            setPadding(activity.dp(20), activity.dp(8), activity.dp(20), 0)
+            addView(input, FrameLayout.LayoutParams(MATCH, WRAP))
+        }
+        AlertDialog.Builder(activity)
+            .setTitle("下载链接")
+            .setMessage("输入文件直链，将保存到 /sdcard/Download/")
+            .setView(wrap)
+            .setPositiveButton("下载") { _, _ ->
+                val text = input.text.toString().trim()
+                val target = if (text.contains("://")) text else if (text.isNotBlank()) "https://$text" else ""
+                if (!target.startsWith("http://", true) && !target.startsWith("https://", true)) {
+                    Toast.makeText(activity, "请输入 http/https 下载链接", Toast.LENGTH_SHORT).show()
+                } else {
+                    onDownload(target, null, null, null, -1L)
+                }
+            }
             .setNegativeButton("取消", null)
             .show()
     }
@@ -566,7 +600,11 @@ class BrowserShell(
                 closeTab(tab.id)
             }
         }
-        web.setDownloadListener { url, _, _, _, _ -> url?.let { openExternal(it) } }
+        web.setDownloadListener { url, userAgent, contentDisposition, mimetype, contentLength ->
+            if (!url.isNullOrBlank()) {
+                onDownload(url, userAgent, contentDisposition, mimetype, contentLength)
+            }
+        }
         return web
     }
 

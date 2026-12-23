@@ -100,6 +100,7 @@ object OpenCodeServer {
         pidFile(context).parentFile?.mkdirs()
         pidFile(context).delete()
         process = pb.start()
+        ServerService.start(context)
     }
 
     @Synchronized

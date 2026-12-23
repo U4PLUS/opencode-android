@@ -15,6 +15,7 @@ import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.provider.Settings
 import android.text.InputType
 import android.util.TypedValue
@@ -25,6 +26,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.webkit.HttpAuthHandler
+import android.webkit.MimeTypeMap
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -38,15 +40,12 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.termux.terminal.TerminalEmulator
-import java.security.MessageDigest
 import com.termux.terminal.TerminalSession
 import com.termux.terminal.TerminalSessionClient
 import com.termux.view.TerminalView
 import com.termux.view.TerminalViewClient
 import java.io.File
-import java.net.HttpURLConnection
 import java.net.NetworkInterface
-import java.net.URL
 import java.util.Locale
 
 class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, ExtraKeysBar.Listener {
@@ -62,9 +61,16 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
     private var password: String = ""
     private var generating = false
     private var checkingUpdate = false
+    private var pendingUpdateApk: String? = null
+    private var pendingStorageAction: (() -> Unit)? = null
+    private var storageRequestInFlight = false
+
+    private companion object {
+        const val REQUEST_STORAGE = 1
+    }
 
     /** Native interaction layers, from top (foreground) to bottom. */
-    private enum class Layer { SETUP, STARTING, BROWSER, SETTINGS, TERMINAL }
+    private enum class Layer { SETUP, STARTING, PERMISSION, BROWSER, SETTINGS, TERMINAL }
     private var layer = Layer.SETUP
     private var imeVisible = false
     private val visibleFrame = Rect()
@@ -102,16 +108,35 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             imeVisible = screenHeight - visibleFrame.bottom > screenHeight * 0.15
         }
         password = Installer.password(this) ?: ""
-        askStoragePermission()
+        requestStoragePermission { Installer.ensureWorkDir(this) }
         if (password.isEmpty()) showSetup() else beginProvisioning()
     }
 
-    private fun askStoragePermission() {
-        if (checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+    private fun hasStoragePermission(): Boolean =
+        checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED &&
+            checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+
+    /**
+     * Runs [action] once storage is ready. If either storage permission is
+     * missing it is requested automatically and the action runs after grant.
+     */
+    private fun requestStoragePermission(action: (() -> Unit)? = null): Boolean {
+        if (hasStoragePermission()) {
+            action?.invoke()
+            return true
+        }
+        if (action != null) pendingStorageAction = action
+        if (!storageRequestInFlight) {
+            storageRequestInFlight = true
             requestPermissions(
-                arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE), 1
+                arrayOf(
+                    Manifest.permission.READ_EXTERNAL_STORAGE,
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE
+                ),
+                REQUEST_STORAGE
             )
         }
+        return false
     }
 
     private fun setScreen(view: View, keysVisible: Boolean) {
@@ -214,18 +239,174 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
                 if (a != b) {
                     Toast.makeText(this@MainActivity, "两次输入不一致", Toast.LENGTH_SHORT).show(); return@setOnClickListener
                 }
-                Installer.setPassword(this@MainActivity, a)
-                password = a
-                beginProvisioning()
+                val finishSetup = {
+                    Installer.setPassword(this@MainActivity, a)
+                    password = a
+                    beginProvisioning()
+                }
+                if (Installer.workDirChosen(this@MainActivity)) {
+                    finishSetup()
+                } else {
+                    chooseWorkspace { ok -> if (ok) finishSetup() }
+                }
             }
         }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(16) })
         card.addView(TextView(this).apply {
-            text = "密码只保存在本机；之后可在右上角 ⋯ → 设置 中修改并重启服务。"
+            text = "密码只保存在本机；之后可在右上角 ⋯ → 设置 中修改并重启服务。\n工作区位置可在首次启动时选择，之后也能在设置中更改。"
             setTextColor(palette.muted)
             textSize = 12f
             gravity = Gravity.CENTER
             setPadding(0, dp(12), 0, 0)
         })
+        center.addView(card, LinearLayout.LayoutParams(MATCH, WRAP))
+        scroll.addView(center, ViewGroup.LayoutParams(MATCH, MATCH))
+        setScreen(scroll, false)
+    }
+
+    // ------------------------------------------------------- workspace / storage
+
+    /** First-run (or manual) choice between the default workspace and a custom /sdcard folder. */
+    private fun chooseWorkspace(onDone: (Boolean) -> Unit) {
+        val defaultPath = Installer.displayPath(Installer.defaultWorkDir())
+        val current = Installer.displayWorkDir(this)
+        AlertDialog.Builder(this)
+            .setTitle("选择工作区位置")
+            .setMessage(
+                "项目文件保存在哪里？\n\n" +
+                    "默认：$defaultPath\n当前：$current\n\n" +
+                    "工作区会显示在 OpenCode 中，之后可在「设置」里更改。"
+            )
+            .setPositiveButton("使用默认位置") { _, _ ->
+                requestStoragePermission {
+                    val ok = Installer.useDefaultWorkDir(this)
+                    if (!ok) {
+                        Toast.makeText(this, "无法创建默认工作区 $defaultPath", Toast.LENGTH_LONG).show()
+                    }
+                    onDone(ok)
+                }
+            }
+            .setNeutralButton("自定义位置") { _, _ -> showWorkspaceInputDialog(onDone) }
+            .setNegativeButton("取消") { _, _ -> onDone(false) }
+            .setOnCancelListener { onDone(false) }
+            .show()
+    }
+
+    private fun showWorkspaceInputDialog(onDone: (Boolean) -> Unit) {
+        val palette = Palette(ThemeStore.isDark(this))
+        val input = EditText(this).apply {
+            setText(Installer.displayWorkDir(this@MainActivity))
+            hint = "/sdcard/opencode"
+            setHintTextColor(palette.muted)
+            setTextColor(palette.text)
+            textSize = 14f
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = rounded(palette.surfaceAlt, dp(12), palette.border, dp(1))
+        }
+        val wrap = FrameLayout(this).apply {
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(input, FrameLayout.LayoutParams(MATCH, WRAP))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("自定义工作区位置")
+            .setMessage("请输入 /sdcard 下的文件夹路径，例如 /sdcard/opencode 或 /sdcard/projects/work。目录不存在会自动创建。")
+            .setView(wrap)
+            .setPositiveButton("确定") { _, _ ->
+                val raw = input.text.toString()
+                requestStoragePermission {
+                    val ok = try {
+                        val dir = Installer.setWorkDir(this, raw)
+                        Toast.makeText(this, "工作区已设为 ${Installer.displayPath(dir)}", Toast.LENGTH_SHORT).show()
+                        true
+                    } catch (e: Exception) {
+                        Toast.makeText(this, e.message ?: "无效的工作区路径", Toast.LENGTH_LONG).show()
+                        false
+                    }
+                    if (ok) {
+                        onDone(true)
+                    } else {
+                        ui.post { showWorkspaceInputDialog(onDone) }
+                    }
+                }
+            }
+            .setNegativeButton("取消") { _, _ -> onDone(false) }
+            .setOnCancelListener { onDone(false) }
+            .show()
+    }
+
+    private fun showPermissionScreen() {
+        browser?.destroy()
+        browser = null
+        webView = null
+        terminalView = null
+        layer = Layer.PERMISSION
+        val palette = Palette(ThemeStore.isDark(this))
+        applyBars(palette)
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            setBackgroundColor(palette.bg)
+        }
+        val center = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(20), dp(28), dp(20), dp(28))
+        }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(24), dp(22), dp(22))
+            background = rounded(palette.surface, dp(22), palette.border, dp(1))
+        }
+        card.addView(TextView(this).apply {
+            text = "需要存储权限"
+            setTextColor(palette.accent)
+            textSize = 22f
+            setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER
+        })
+        card.addView(TextView(this).apply {
+            text = "OpenCode 需要访问内部存储来创建工作区（${Installer.displayWorkDir(this@MainActivity)}）并保存下载文件。\n\n授权后会自动继续启动；如果系统不再弹出授权窗口，请打开系统设置手动开启。"
+            setTextColor(palette.text)
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setPadding(0, dp(14), 0, dp(18))
+        })
+        card.addView(TextView(this).apply {
+            text = "授予存储权限"
+            gravity = Gravity.CENTER
+            setTextColor(palette.onAccent)
+            textSize = 15f
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(dp(14), dp(13), dp(14), dp(13))
+            background = ripple(palette.accent, dp(14), withAlpha(palette.onAccent, 40))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                requestStoragePermission {
+                    if (hasStoragePermission()) beginProvisioning()
+                }
+            }
+        }, LinearLayout.LayoutParams(MATCH, WRAP))
+        card.addView(TextView(this).apply {
+            text = "打开系统设置"
+            gravity = Gravity.CENTER
+            setTextColor(palette.text)
+            textSize = 14f
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = ripple(palette.surfaceAlt, dp(14), withAlpha(palette.text, 24), palette.border, dp(1))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                runCatching {
+                    startActivity(
+                        Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:$packageName")
+                        )
+                    )
+                }
+            }
+        }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) })
         center.addView(card, LinearLayout.LayoutParams(MATCH, WRAP))
         scroll.addView(center, ViewGroup.LayoutParams(MATCH, MATCH))
         setScreen(scroll, false)
@@ -299,13 +480,18 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
 
     private fun beginProvisioning() {
         if (generating) return
+        if (!hasStoragePermission()) {
+            if (layer != Layer.PERMISSION && password.isNotEmpty()) showPermissionScreen()
+            requestStoragePermission { beginProvisioning() }
+            return
+        }
         generating = true
         layer = Layer.STARTING
         showStarting("正在准备运行环境…")
         Thread(Runnable {
             try {
                 if (!Installer.ensureWorkDir(this)) {
-                    throw IllegalStateException("无法创建 /sdcard/opencode，请授予存储权限后重试")
+                    throw IllegalStateException("无法创建 ${Installer.displayWorkDir(this)}，请授予存储权限后重试")
                 }
                 if (!Installer.isBaseReady(this)) {
                     Installer.installBase(this) { status(it) }
@@ -356,55 +542,22 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
         val out = File(dir, "opencode-${Installer.OPENCODE_VERSION}.tar.gz")
         if (out.length() > 100_000_000L && isExpectedOpenCode(out)) return out
         out.delete()
-        val tmp = File(dir, out.name + ".part")
-        val conn = URL(Installer.OPENCODE_URL).openConnection() as HttpURLConnection
-        conn.connectTimeout = 20_000
-        conn.readTimeout = 60_000
-        conn.instanceFollowRedirects = true
-        conn.connect()
-        if (conn.responseCode !in 200..299) throw IllegalStateException("下载失败 HTTP ${conn.responseCode}")
-        val total = conn.contentLength.toLong()
-        val digest = MessageDigest.getInstance("SHA-256")
-        conn.inputStream.use { input ->
-            tmp.outputStream().use { output ->
-                val buf = ByteArray(128 * 1024)
-                var done = 0L
-                var last = 0L
-                while (true) {
-                    val n = input.read(buf)
-                    if (n < 0) break
-                    output.write(buf, 0, n)
-                    digest.update(buf, 0, n)
-                    done += n
-                    if (done - last > 2_000_000L) {
-                        last = done
-                        val pct = if (total > 0) " (${done * 100 / total}%)" else ""
-                        status("正在下载 OpenCode… ${done / 1048576} MB$pct")
-                    }
-                }
-            }
+        HttpDownload.download(
+            url = Installer.OPENCODE_URL,
+            dest = out,
+            expectedSha256 = Installer.OPENCODE_SHA256,
+            maxRetries = 4,
+            keepPartOnFailure = true
+        ) { done, total ->
+            val totalText = if (total > 0L) " / ${total / 1048576} MB" else ""
+            val pct = if (total > 0L) "（${done * 100 / total}%）" else ""
+            status("正在下载 OpenCode… ${done / 1048576} MB$totalText$pct（支持断点续传）")
         }
-        val actual = digest.digest().joinToString("") { "%02x".format(it) }
-        if (!Installer.OPENCODE_SHA256.equals(actual, ignoreCase = true)) {
-            tmp.delete()
-            throw IllegalStateException("OpenCode 校验失败（SHA-256 不匹配）")
-        }
-        if (!tmp.renameTo(out)) { tmp.copyTo(out, true); tmp.delete() }
         return out
     }
 
     private fun isExpectedOpenCode(file: File): Boolean = runCatching {
-        val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buf = ByteArray(128 * 1024)
-            while (true) {
-                val n = input.read(buf)
-                if (n < 0) break
-                digest.update(buf, 0, n)
-            }
-        }
-        val actual = digest.digest().joinToString("") { "%02x".format(it) }
-        Installer.OPENCODE_SHA256.equals(actual, ignoreCase = true)
+        Installer.OPENCODE_SHA256.equals(HttpDownload.sha256(file), ignoreCase = true)
     }.getOrDefault(false)
 
     private fun serverLogTail(): String {
@@ -449,7 +602,10 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             onRemote = { showRemoteDialog() },
             onUpdate = { checkForUpdates(false) },
             onTerminal = { showTerminal() },
-            onSettings = { showSettings() }
+            onSettings = { showSettings() },
+            onDownload = { url, userAgent, contentDisposition, mimeType, _ ->
+                handleDownload(url, userAgent, contentDisposition, mimeType)
+            }
         )
         browser = shell
         layer = Layer.BROWSER
@@ -569,6 +725,39 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
         })
         card.addView(credentials, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(14) })
 
+        val workspaceBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(13), dp(16), dp(12))
+            background = rounded(palette.surfaceAlt, dp(16), palette.border, dp(1))
+        }
+        workspaceBox.addView(TextView(this).apply {
+            text = "工作区位置"
+            setTextColor(palette.muted)
+            textSize = 11f
+            setTypeface(typeface, Typeface.BOLD)
+        })
+        workspaceBox.addView(TextView(this).apply {
+            text = Installer.displayWorkDir(this@MainActivity)
+            setTextColor(palette.text)
+            textSize = 14f
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(0, dp(4), 0, 0)
+        })
+        workspaceBox.addView(TextView(this).apply {
+            text = "更改工作区位置"
+            setTextColor(palette.accent)
+            textSize = 13f
+            setPadding(0, dp(8), 0, 0)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                chooseWorkspace { ok ->
+                    if (ok) restartServer("正在切换工作区并重启服务…")
+                }
+            }
+        })
+        card.addView(workspaceBox, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) })
+
         val p1 = passwordField(palette, "新密码（至少 4 位）")
         val p2 = passwordField(palette, "再次输入新密码")
         card.addView(p1, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(18) })
@@ -639,7 +828,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
         }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(6) })
 
         card.addView(TextView(this).apply {
-            text = "重置容器会删除 Alpine 环境与 OpenCode 程序并重新下载/解压；\n密码与 /sdcard/opencode 项目文件夹保留。"
+            text = "重置容器会删除 Alpine 环境与 OpenCode 程序并重新下载/解压；\n密码与 ${Installer.displayWorkDir(this@MainActivity)} 项目文件夹保留。"
             setTextColor(palette.muted)
             textSize = 12f
             gravity = Gravity.CENTER
@@ -664,7 +853,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             .setTitle("重置容器")
             .setMessage(
                 "将删除 Alpine 运行环境与 OpenCode 程序/二进制文件，然后重新下载或解压。\n" +
-                    "密码与 /sdcard/opencode 项目文件夹不会清除。确定吗？"
+                    "密码与 ${Installer.displayWorkDir(this)} 项目文件夹不会清除。确定吗？"
             )
             .setPositiveButton("重置") { _, _ -> resetContainer() }
             .setNegativeButton("取消", null)
@@ -704,7 +893,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
         Thread(Runnable {
             try {
                 if (!Installer.ensureWorkDir(this)) {
-                    throw IllegalStateException("无法创建 /sdcard/opencode，请授予存储权限后重试")
+                    throw IllegalStateException("无法创建 ${Installer.displayWorkDir(this)}，请授予存储权限后重试")
                 }
                 Installer.ensureBinaryLink(this)
                 OpenCodeServer.restart(this, password)
@@ -763,7 +952,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
                 if (!ready) {
                     status("正在重启 OpenCode 服务…")
                     if (!Installer.ensureWorkDir(this)) {
-                        throw IllegalStateException("无法创建 /sdcard/opencode，请授予存储权限后重试")
+                        throw IllegalStateException("无法创建 ${Installer.displayWorkDir(this)}，请授予存储权限后重试")
                     }
                     Installer.ensureBinaryLink(this)
                     OpenCodeServer.restart(this, password)
@@ -838,10 +1027,11 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
     private fun startUpdateDownload(info: UpdateChecker.UpdateInfo) {
         val dir = File(filesDir, "updates").apply { mkdirs() }
         val apk = File(dir, "update-${info.versionCode}.apk")
-        if (UpdateChecker.isValidApk(this, apk, info.versionCode)) {
+        if (UpdateChecker.isValidApk(this, apk, info.versionCode, info.sha256)) {
             installUpdate(apk)
             return
         }
+        apk.delete()
         val bar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
         }
@@ -867,16 +1057,18 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
                 UpdateChecker.download(info, apk) { done, total ->
                     val pct = if (total > 0) (done * 100 / total).coerceIn(0, 100).toInt() else 0
                     val msg = if (total > 0) {
-                        "${done / 1048576} MB / ${total / 1048576} MB（$pct%）"
+                        "${done / 1048576} MB / ${total / 1048576} MB（$pct%，支持断点续传）"
                     } else {
-                        "${done / 1048576} MB"
+                        "${done / 1048576} MB（支持断点续传）"
                     }
                     ui.post {
                         bar.progress = pct
                         label.text = msg
                     }
                 }
-                if (!UpdateChecker.isValidApk(this, apk, info.versionCode)) {
+                if (!UpdateChecker.isValidApk(this, apk, info.versionCode, info.sha256)) {
+                    apk.delete()
+                    File(apk.parentFile, apk.name + ".part").delete()
                     throw IllegalStateException("下载的 APK 校验失败")
                 }
                 ui.post {
@@ -885,18 +1077,25 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
                 }
             } catch (e: Exception) {
                 Logs.e(this, "update", "download failed", e)
-                apk.delete()
+                val part = File(apk.parentFile, apk.name + ".part")
+                val keep = if (part.isFile && part.length() > 0) "，已保留断点，重试可续传" else ""
                 ui.post {
                     dialog.dismiss()
-                    Toast.makeText(this, "更新下载失败：${e.message}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "更新下载失败：${e.message}$keep", Toast.LENGTH_LONG).show()
                 }
             }
         }, "update-download").start()
     }
 
+    private fun canInstallUpdates(): Boolean =
+        Build.VERSION.SDK_INT < 26 || packageManager.canRequestPackageInstalls()
+
     private fun installUpdate(apk: File) {
-        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
-            Toast.makeText(this, "请允许本应用安装未知应用，返回后再次点击更新即可", Toast.LENGTH_LONG).show()
+        if (!canInstallUpdates()) {
+            pendingUpdateApk = apk.absolutePath
+            getSharedPreferences("updater", MODE_PRIVATE).edit()
+                .putString("pending_apk", apk.absolutePath).apply()
+            Toast.makeText(this, "请允许本应用安装未知应用，返回后会自动继续安装", Toast.LENGTH_LONG).show()
             runCatching {
                 startActivity(
                     Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
@@ -904,6 +1103,8 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             }
             return
         }
+        pendingUpdateApk = null
+        getSharedPreferences("updater", MODE_PRIVATE).edit().remove("pending_apk").apply()
         try {
             val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", apk)
             val intent = Intent(Intent.ACTION_VIEW).apply {
@@ -914,6 +1115,175 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
         } catch (e: Exception) {
             Logs.e(this, "update", "install intent failed", e)
             Toast.makeText(this, "无法打开安装器：${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    // ----------------------------------------------------------- web downloads
+
+    private fun handleDownload(
+        url: String,
+        userAgent: String?,
+        contentDisposition: String?,
+        mimeType: String?
+    ) {
+        val scheme = Uri.parse(url).scheme?.lowercase(Locale.ROOT)
+        if (scheme != "http" && scheme != "https") {
+            Toast.makeText(this, "暂不支持此类型的下载链接", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val external = DownloadSupport.externalDownloaders(this)
+        if (external.isEmpty()) {
+            startBuiltInDownload(url, userAgent, contentDisposition, mimeType)
+            return
+        }
+        val labels = ArrayList<String>()
+        labels.add("内置下载器（保存到 /sdcard/Download）")
+        val usedLabels = HashSet<String>()
+        external.forEach { ext ->
+            var label = ext.label
+            if (!usedLabels.add(label)) label = "${ext.label}（${ext.packageName}）"
+            labels.add(label)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("选择下载方式")
+            .setMessage(url)
+            .setItems(labels.toTypedArray()) { _, which ->
+                if (which == 0) {
+                    startBuiltInDownload(url, userAgent, contentDisposition, mimeType)
+                } else {
+                    val ext = external[which - 1]
+                    if (!DownloadSupport.launchExternal(this, ext.packageName, url)) {
+                        Toast.makeText(
+                            this,
+                            "无法调起 ${ext.label}，改用内置下载器",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        startBuiltInDownload(url, userAgent, contentDisposition, mimeType)
+                    }
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun startBuiltInDownload(
+        url: String,
+        userAgent: String?,
+        contentDisposition: String?,
+        mimeType: String?
+    ) {
+        val started = requestStoragePermission {
+            startBuiltInDownloadNow(url, userAgent, contentDisposition, mimeType)
+        }
+        if (!started) return
+    }
+
+    private fun startBuiltInDownloadNow(
+        url: String,
+        userAgent: String?,
+        contentDisposition: String?,
+        mimeType: String?
+    ) {
+        val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        if (!dir.isDirectory && !dir.mkdirs()) {
+            Toast.makeText(this, "无法创建下载目录 /sdcard/Download", Toast.LENGTH_LONG).show()
+            return
+        }
+        val fileName = DownloadSupport.fileName(url, contentDisposition, mimeType)
+        val dest = DownloadSupport.uniqueFile(dir, fileName)
+        val resolvedMime = mimeType?.takeIf { it.isNotBlank() && it != "application/octet-stream" }
+            ?: MimeTypeMap.getSingleton()
+                .getMimeTypeFromExtension(dest.extension.lowercase(Locale.ROOT))
+            ?: "*/*"
+
+        val bar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+        }
+        val nameLabel = TextView(this).apply {
+            text = dest.name
+            setTextColor(Color.parseColor("#CCCCCC"))
+            textSize = 13f
+        }
+        val label = TextView(this).apply {
+            text = "准备下载…"
+            setTextColor(Color.parseColor("#CCCCCC"))
+            textSize = 13f
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(16), dp(24), dp(8))
+            addView(nameLabel, LinearLayout.LayoutParams(MATCH, WRAP))
+            addView(label, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(6) })
+            addView(bar, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(6) })
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("正在下载")
+            .setView(box)
+            .setCancelable(false)
+            .create()
+        dialog.show()
+        Thread(Runnable {
+            try {
+                HttpDownload.download(
+                    url = url,
+                    dest = dest,
+                    expectedSha256 = null,
+                    maxRetries = 3,
+                    keepPartOnFailure = false,
+                    userAgent = userAgent
+                ) { done, total ->
+                    val pct = if (total > 0) (done * 100 / total).coerceIn(0, 100).toInt() else 0
+                    val msg = if (total > 0) {
+                        "${done / 1048576} MB / ${total / 1048576} MB（$pct%）"
+                    } else {
+                        "${done / 1048576} MB"
+                    }
+                    ui.post {
+                        if (dialog.isShowing) {
+                            bar.progress = pct
+                            label.text = msg
+                        }
+                    }
+                }
+                ui.post {
+                    dialog.dismiss()
+                    showDownloadComplete(dest, resolvedMime)
+                }
+            } catch (e: Exception) {
+                Logs.e(this, "download", "built-in download failed", e)
+                ui.post {
+                    dialog.dismiss()
+                    Toast.makeText(this, "下载失败：${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }, "browser-download").start()
+    }
+
+    private fun showDownloadComplete(file: File, mimeType: String) {
+        val sizeText = if (file.length() >= 1048576L) {
+            "${file.length() / 1048576} MB"
+        } else {
+            "${(file.length() + 1023) / 1024} KB"
+        }
+        AlertDialog.Builder(this)
+            .setTitle("下载完成")
+            .setMessage("已保存到：\n${Installer.displayPath(file)}\n\n大小：$sizeText")
+            .setPositiveButton("打开") { _, _ -> openDownloadedFile(file, mimeType) }
+            .setNegativeButton("关闭", null)
+            .show()
+    }
+
+    private fun openDownloadedFile(file: File, mimeType: String) {
+        try {
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            val type = mimeType.takeIf { it.isNotBlank() && it != "*/*" } ?: "*/*"
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, type)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(intent)
+        } catch (e: Exception) {
+            Toast.makeText(this, "无法打开文件：${e.message}", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -1006,7 +1376,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             Layer.BROWSER -> {
                 if (browser?.onBack() == true) return
             }
-            Layer.STARTING, Layer.SETUP -> {}
+            Layer.STARTING, Layer.SETUP, Layer.PERMISSION -> {}
         }
         moveTaskToBack(true)
     }
@@ -1017,14 +1387,37 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (grantResults.any { it == PackageManager.PERMISSION_GRANTED }) {
+        if (requestCode != REQUEST_STORAGE) return
+        storageRequestInFlight = false
+        val action = pendingStorageAction
+        pendingStorageAction = null
+        if (hasStoragePermission()) {
             Installer.ensureWorkDir(this)
+            action?.invoke()
+        } else {
+            Toast.makeText(
+                this,
+                "需要存储权限才能使用工作区和下载目录",
+                Toast.LENGTH_LONG
+            ).show()
+            if (layer == Layer.STARTING) showPermissionScreen()
         }
     }
 
     override fun onResume() {
         super.onResume()
         browser?.onResume()
+        if (layer == Layer.PERMISSION && hasStoragePermission()) {
+            beginProvisioning()
+        }
+        val updaterPrefs = getSharedPreferences("updater", MODE_PRIVATE)
+        val pending = pendingUpdateApk ?: updaterPrefs.getString("pending_apk", null)
+        if (pending != null && canInstallUpdates()) {
+            val file = File(pending)
+            pendingUpdateApk = null
+            updaterPrefs.edit().remove("pending_apk").apply()
+            if (file.isFile) installUpdate(file)
+        }
     }
 
     override fun onPause() {
