@@ -147,8 +147,6 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
         screen = view
     }
 
-    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
-
     // ---------------------------------------------------------------- setup screen
 
     private fun showSetup() {
@@ -196,10 +194,11 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             textSize = 14f
             gravity = Gravity.CENTER
             lineSpacingExtra = dp(3).toFloat()
+            setPadding(0, dp(3), 0, dp(20))
         })
         val p1 = materialField(palette, "设定密码（至少 4 位）", password = true)
         val p2 = materialField(palette, "再次输入确认", password = true)
-        col.addView(p1.layout, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(20) })
+        col.addView(p1.layout, LinearLayout.LayoutParams(MATCH, WRAP))
         col.addView(p2.layout, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(12) })
 
         col.addView(
