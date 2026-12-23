@@ -415,7 +415,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
         col.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             isIndeterminate = true
             indeterminateTintList = ColorStateList.valueOf(palette.accent)
-            trackTintList = ColorStateList.valueOf(withAlpha(palette.accent, 40))
+            progressBackgroundTintList = ColorStateList.valueOf(withAlpha(palette.accent, 40))
         }, LinearLayout.LayoutParams(MATCH, WRAP))
         val tv = TextView(this).apply {
             this.text = message
