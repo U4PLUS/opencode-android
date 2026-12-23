@@ -107,7 +107,7 @@ jobs:
             build: ${{ steps.ver.outputs.versionCode }}
             version: ${{ steps.ver.outputs.versionName }}
 
-            Stable release bundling OpenCode v2.6.7 via PRoot + Alpine, with complete bundled Chinese web UI translations.
+            Stable release bundling OpenCode v2.6.7 via PRoot + Alpine.
 
             - lite: small APK, downloads OpenCode v2.6.7 on first launch (SHA-256 verified)
             - full: ships OpenCode v2.6.7 inside the APK

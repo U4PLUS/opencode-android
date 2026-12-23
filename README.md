@@ -1,8 +1,7 @@
 # OpenCode for Android
 
 把 OpenCode（当前内置 `v2.6.7`）通过 PRoot + Alpine 跑在 Android 上的独立 App（无需 Termux / root）。
-界面是 WebView，直接打开本机 `http://127.0.0.1:4096`，并自带完整中文 Web UI 翻译
-（打包在 `app/src/main/assets/i18n/zh.json`，由 App 拦截本地 `/i18n/zh.json` 请求提供）。
+界面是 WebView，直接打开本机 `http://127.0.0.1:4096`。
 
 ## 两个 APK
 
@@ -47,10 +46,6 @@
   不匹配则拒绝使用；发新版 opencode 时改版本、URL 和 SHA-256 即可：
   lite 下次启动发现标记不一致会重新下载（按版本命名缓存文件，同样校验 SHA-256），
   full 会从新 APK 的 `assets/opencode.tgz` 重新解压覆盖；不需要重置容器。
-- **自带中文 i18n**：以 OpenCode 内置中文 + 社区/插件 locale 为底，补齐缺失条目
-  （覆盖 `plugin.context`、`rune.*`、新对话框等），合并为完整扁平 JSON
-  放在 `app/src/main/assets/i18n/zh.json`；WebView 对本地 `4096` 端口的
-  `/i18n/zh.json` 请求直接返回该资源，无需修改 OpenCode 二进制。
 
 ## 构建
 

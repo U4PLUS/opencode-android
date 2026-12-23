@@ -19,7 +19,6 @@ import android.view.inputmethod.EditorInfo
 import android.webkit.HttpAuthHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -31,7 +30,6 @@ import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import java.io.ByteArrayInputStream
 import java.util.Locale
 
 /**
@@ -77,13 +75,6 @@ class BrowserShell(
         var home: Boolean = false,
         var lastUsed: Long = 0L
     )
-
-    /** Bundled complete Chinese catalog served in place of OpenCode's /i18n/zh.json. */
-    private val zhLocaleBytes: ByteArray? by lazy {
-        runCatching {
-            activity.assets.open("i18n/zh.json").use { it.readBytes() }
-        }.getOrNull()
-    }
 
     init {
         root = LinearLayout(activity).apply {
@@ -536,25 +527,6 @@ class BrowserShell(
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val url = request?.url?.toString() ?: return false
                 return handleSpecialUrl(url)
-            }
-
-            override fun shouldInterceptRequest(
-                view: WebView?,
-                request: WebResourceRequest?
-            ): WebResourceResponse? {
-                val url = request?.url ?: return null
-                if (url.port == 4096 && url.path == "/i18n/zh.json" && isLocal(url.toString())) {
-                    val bytes = zhLocaleBytes ?: return null
-                    return WebResourceResponse(
-                        "application/json",
-                        "utf-8",
-                        200,
-                        "OK",
-                        mapOf("Cache-Control" to "no-store"),
-                        ByteArrayInputStream(bytes)
-                    )
-                }
-                return null
             }
 
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
