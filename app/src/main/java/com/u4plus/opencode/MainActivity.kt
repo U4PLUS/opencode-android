@@ -38,6 +38,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.termux.terminal.TerminalEmulator
+import java.security.MessageDigest
 import com.termux.terminal.TerminalSession
 import com.termux.terminal.TerminalSessionClient
 import com.termux.view.TerminalView
@@ -353,7 +354,8 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
     private fun downloadOpenCode(): File {
         val dir = File(filesDir, "cache").apply { mkdirs() }
         val out = File(dir, "opencode-${Installer.OPENCODE_VERSION}.tar.gz")
-        if (out.length() > 100_000_000L) return out
+        if (out.length() > 100_000_000L && isExpectedOpenCode(out)) return out
+        out.delete()
         val tmp = File(dir, out.name + ".part")
         val conn = URL(Installer.OPENCODE_URL).openConnection() as HttpURLConnection
         conn.connectTimeout = 20_000
@@ -362,6 +364,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
         conn.connect()
         if (conn.responseCode !in 200..299) throw IllegalStateException("下载失败 HTTP ${conn.responseCode}")
         val total = conn.contentLength.toLong()
+        val digest = MessageDigest.getInstance("SHA-256")
         conn.inputStream.use { input ->
             tmp.outputStream().use { output ->
                 val buf = ByteArray(128 * 1024)
@@ -371,6 +374,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
                     val n = input.read(buf)
                     if (n < 0) break
                     output.write(buf, 0, n)
+                    digest.update(buf, 0, n)
                     done += n
                     if (done - last > 2_000_000L) {
                         last = done
@@ -380,9 +384,28 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
                 }
             }
         }
+        val actual = digest.digest().joinToString("") { "%02x".format(it) }
+        if (!Installer.OPENCODE_SHA256.equals(actual, ignoreCase = true)) {
+            tmp.delete()
+            throw IllegalStateException("OpenCode 校验失败（SHA-256 不匹配）")
+        }
         if (!tmp.renameTo(out)) { tmp.copyTo(out, true); tmp.delete() }
         return out
     }
+
+    private fun isExpectedOpenCode(file: File): Boolean = runCatching {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buf = ByteArray(128 * 1024)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                digest.update(buf, 0, n)
+            }
+        }
+        val actual = digest.digest().joinToString("") { "%02x".format(it) }
+        Installer.OPENCODE_SHA256.equals(actual, ignoreCase = true)
+    }.getOrDefault(false)
 
     private fun serverLogTail(): String {
         return runCatching {
@@ -791,7 +814,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
                     val msg = when {
                         err != null -> "检查更新失败：${err.message}"
                         info == null -> "检查更新失败"
-                        else -> "已是最新版本（build ${BuildConfig.APP_VERSION_CODE}）"
+                        else -> "已是最新版本（${BuildConfig.APP_VERSION_NAME}，build ${BuildConfig.APP_VERSION_CODE}）"
                     }
                     Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
                 }
@@ -803,7 +826,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
         AlertDialog.Builder(this)
             .setTitle("发现新版本")
             .setMessage(
-                "当前 build ${BuildConfig.APP_VERSION_CODE}\n" +
+                "当前版本 ${BuildConfig.APP_VERSION_NAME}（build ${BuildConfig.APP_VERSION_CODE}）\n" +
                     "新版本 ${info.versionName}（build ${info.versionCode}）\n\n" +
                     "更新会下载并安装新的 APK，不会影响已有容器与密码。"
             )

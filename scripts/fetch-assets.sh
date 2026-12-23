@@ -18,7 +18,8 @@ TERMUX_REPO="https://packages.termux.dev/apt/termux-main"
 ALPINE_REPO="https://dl-cdn.alpinelinux.org/alpine"
 ALPINE_VER=3.25.0
 ALPINE_SHA=d5b86450b26f7c28fd3a9384615e5b7054d1fb16addcabd8444478598dfb7672
-OPENCODE_URL="https://gh-proxy.org/https://github.com/sst/opencode/releases/download/v2.6.6/opencode-linux-arm64-musl.tar.gz"
+OPENCODE_URL="https://gh-proxy.org/https://github.com/anomalyco/opencode/releases/download/v2.6.7/opencode-linux-arm64-musl.tar.gz"
+OPENCODE_SHA="5395ecbc685f6ead39d783c8fbb9cbdd0fbbd09b6435283e1ca7cb15f96074cc"
 
 mkdir -p "$CACHE"
 
@@ -158,7 +159,7 @@ fetch_opencode() {
     mkdir -p "$assets"
     local dest="$assets/opencode.tgz"
     if [ ! -s "$dest" ]; then
-        echo "==> download opencode v2.6.6 (arm64 musl)"
+        echo "==> download opencode v2.6.7 (arm64 musl)"
         for attempt in 1 2 3 4; do
             if curl -fSL --connect-timeout 20 --max-time 1200 -o "$dest.part" "$OPENCODE_URL"; then
                 mv "$dest.part" "$dest"; break
@@ -168,6 +169,11 @@ fetch_opencode() {
     fi
     [ -s "$dest" ] || { echo "ERROR: opencode download failed" >&2; exit 1; }
     [ "$(wc -c < "$dest")" -gt 100000000 ] || { echo "ERROR: opencode archive truncated" >&2; exit 1; }
+    if ! echo "$OPENCODE_SHA  $dest" | sha256sum -c - >/dev/null 2>&1; then
+        rm -f "$dest"
+        echo "ERROR: opencode SHA-256 mismatch" >&2
+        exit 1
+    fi
     tar -tzf "$dest" | grep -q 'opencode$' || { echo "ERROR: opencode binary missing from archive" >&2; exit 1; }
 }
 

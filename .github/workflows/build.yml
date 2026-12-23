@@ -82,9 +82,9 @@ jobs:
 
             Automated build of commit ${{ github.sha }}.
 
-            OpenCode for Android via PRoot + Alpine:
-            - lite: small APK, downloads opencode on first launch
-            - full: bundles opencode (~125 MB APK)
+            OpenCode v2.6.7 for Android via PRoot + Alpine:
+            - lite: small APK, downloads OpenCode v2.6.7 on first launch (SHA-256 verified)
+            - full: bundles OpenCode v2.6.7 (~125 MB APK)
 
             https://github.com/U4PLUS/opencode-android/releases/download/nightly/opencode-android.apk
             https://github.com/U4PLUS/opencode-android/releases/download/nightly/opencode-android-full.apk
@@ -102,8 +102,24 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          name: "OpenCode for Android v${{ steps.ver.outputs.versionName }}"
+          body: |
+            build: ${{ steps.ver.outputs.versionCode }}
+            version: ${{ steps.ver.outputs.versionName }}
+
+            Stable release bundling OpenCode v2.6.7 via PRoot + Alpine, with complete bundled Chinese web UI translations.
+
+            - lite: small APK, downloads OpenCode v2.6.7 on first launch (SHA-256 verified)
+            - full: ships OpenCode v2.6.7 inside the APK
+
+            https://github.com/U4PLUS/opencode-android/releases/download/${{ github.ref_name }}/opencode-android.apk
+            https://github.com/U4PLUS/opencode-android/releases/download/${{ github.ref_name }}/opencode-android-full.apk
+
+            Accelerated:
+            https://gh-proxy.org/https://github.com/U4PLUS/opencode-android/releases/download/${{ github.ref_name }}/opencode-android.apk
+            https://gh-proxy.org/https://github.com/U4PLUS/opencode-android/releases/download/${{ github.ref_name }}/opencode-android-full.apk
           prerelease: false
+          make_latest: true
           files: |
             app/build/outputs/apk/opencode-android.apk
             app/build/outputs/apk/opencode-android-full.apk
-          generate_release_notes: true

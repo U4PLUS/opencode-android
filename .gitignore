@@ -8,5 +8,8 @@ local.properties
 *.iml
 .idea/
 .DS_Store
-app/src/main/assets/
+app/src/main/assets/*
+!app/src/main/assets/i18n/
+app/src/main/assets/i18n/*
+!app/src/main/assets/i18n/zh.json
 app/src/full/assets/

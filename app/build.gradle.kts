@@ -32,14 +32,12 @@ android {
         create("lite") {
             dimension = "pkg"
             applicationId = "com.u4plus.opencode"
-            versionNameSuffix = "-lite"
             resValue("string", "app_name", "OpenCode")
             buildConfigField("boolean", "BUNDLED_OPENCODE", "false")
         }
         create("full") {
             dimension = "pkg"
             applicationId = "com.u4plus.opencode.full"
-            versionNameSuffix = "-full"
             resValue("string", "app_name", "OpenCode Full")
             buildConfigField("boolean", "BUNDLED_OPENCODE", "true")
         }

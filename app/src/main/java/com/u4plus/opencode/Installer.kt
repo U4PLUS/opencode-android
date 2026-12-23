@@ -22,9 +22,10 @@ object Installer {
     private const val MARKER = ".base-v1"
     private const val TUNA_BASE = "https://mirrors.tuna.tsinghua.edu.cn/alpine"
     private const val LINK_TARGET = "../../../root/.opencode/bin/opencode"
-    const val OPENCODE_VERSION = "v2.6.6"
+    const val OPENCODE_VERSION = "v2.6.7"
+    const val OPENCODE_SHA256 = "5395ecbc685f6ead39d783c8fbb9cbdd0fbbd09b6435283e1ca7cb15f96074cc"
     const val OPENCODE_URL =
-        "https://gh-proxy.org/https://github.com/sst/opencode/releases/download/$OPENCODE_VERSION/opencode-linux-arm64-musl.tar.gz"
+        "https://gh-proxy.org/https://github.com/anomalyco/opencode/releases/download/$OPENCODE_VERSION/opencode-linux-arm64-musl.tar.gz"
 
     fun password(context: Context): String? =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

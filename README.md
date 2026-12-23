@@ -1,7 +1,8 @@
 # OpenCode for Android
 
-把 OpenCode 通过 PRoot + Alpine 跑在 Android 上的独立 App（无需 Termux / root）。
-界面是 WebView，直接打开本机 `http://127.0.0.1:4096`。
+把 OpenCode（当前内置 `v2.6.7`）通过 PRoot + Alpine 跑在 Android 上的独立 App（无需 Termux / root）。
+界面是 WebView，直接打开本机 `http://127.0.0.1:4096`，并自带完整中文 Web UI 翻译
+（打包在 `app/src/main/assets/i18n/zh.json`，由 App 拦截本地 `/i18n/zh.json` 请求提供）。
 
 ## 两个 APK
 
@@ -31,16 +32,25 @@
 
 ## 迭代更新
 
-- **应用自身更新**：CI 每次构建把 `versionCode` 设为 GitHub Actions 的 run number，版本号形如
-  `0.1.<run>`，并写入 nightly release 的说明（`build: <run>` / `version: ...`）。
+- **应用自身更新**：CI 每次构建把 `versionCode` 设为 GitHub Actions 的 run number，
+  版本号来自 tag（如 `0.1.0`），并写入 release 说明（`build: <run>` / `version: ...`）。
   App 启动进入主界面后会自动检查一次（每 6 小时最多一次），`⋯` 菜单里的「检查更新」可手动检查。
-  发现更新的 `build` 后弹窗确认，下载对应 flavor 的 APK（走 `gh-proxy.org`，失败自动回退直连），
+  更新检查**只请求 `releases/latest`**（即最新正式稳定版，nightly 等预发布版不会被检查），
+  且 API 请求与 APK 下载**全程只走 `gh-proxy.org`**，不直连 GitHub、无直连回退。
+  发现更新后弹窗显示当前/新版本版本名与 build，确认后下载对应 flavor 的 APK，
   校验包名和版本号后交给系统安装器（首次需允许「安装未知应用」）。同一签名覆盖安装，
   容器与密码保留；lite 更新为 `opencode-android.apk`，full 更新为 `opencode-android-full.apk`。
-- **OpenCode 二进制更新**：`Installer.OPENCODE_VERSION`（当前 `v2.6.6`）对应已安装二进制的
-  版本标记 `files/opencode.version`。发新版 opencode 时改这个常量和下载 URL 即可：
-  lite 下次启动发现标记不一致会重新下载（按版本命名缓存文件），full 会从新 APK 的
-  `assets/opencode.tgz` 重新解压覆盖；不需要重置容器。
+- **OpenCode 二进制更新**：`Installer.OPENCODE_VERSION`（当前 `v2.6.7`，来自
+  `anomalyco/opencode` 的 `opencode-linux-arm64-musl.tar.gz`）对应已安装二进制的
+  版本标记 `files/opencode.version`。下载后会校验 SHA-256
+  （`5395ecbc685f6ead39d783c8fbb9cbdd0fbbd09b6435283e1ca7cb15f96074cc`），
+  不匹配则拒绝使用；发新版 opencode 时改版本、URL 和 SHA-256 即可：
+  lite 下次启动发现标记不一致会重新下载（按版本命名缓存文件，同样校验 SHA-256），
+  full 会从新 APK 的 `assets/opencode.tgz` 重新解压覆盖；不需要重置容器。
+- **自带中文 i18n**：以 OpenCode 内置中文 + 社区/插件 locale 为底，补齐缺失条目
+  （覆盖 `plugin.context`、`rune.*`、新对话框等），合并为完整扁平 JSON
+  放在 `app/src/main/assets/i18n/zh.json`；WebView 对本地 `4096` 端口的
+  `/i18n/zh.json` 请求直接返回该资源，无需修改 OpenCode 二进制。
 
 ## 构建
 
