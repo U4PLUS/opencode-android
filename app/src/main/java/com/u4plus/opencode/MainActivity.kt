@@ -231,7 +231,6 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             setTextColor(palette.muted)
             textSize = 12f
             gravity = Gravity.CENTER
-            lineSpacingExtra = dp(2).toFloat()
             setPadding(0, dp(14), 0, 0)
         })
         card.addView(col, FrameLayout.LayoutParams(MATCH, WRAP))
@@ -429,7 +428,6 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             setTextColor(palette.muted)
             textSize = 12f
             gravity = Gravity.CENTER
-            lineSpacingExtra = dp(2).toFloat()
         })
         card.addView(col, FrameLayout.LayoutParams(MATCH, WRAP))
         screenRoot.addView(card, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER).apply {
@@ -717,7 +715,6 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             text = "用于 WebView 自动登录和远程访问（账号 opencode）。修改后会重启服务，容器数据不受影响。"
             setTextColor(palette.muted)
             textSize = 12f
-            lineSpacingExtra = dp(2).toFloat()
             setPadding(0, dp(8), 0, dp(14))
         })
         val p1 = materialField(palette, "新密码（至少 4 位）", password = true)
@@ -767,7 +764,6 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             text = "重置会删除 Alpine 环境与 OpenCode 程序并重新下载/解压；密码与 ${Installer.displayWorkDir(this@MainActivity)} 项目文件夹保留。"
             setTextColor(palette.muted)
             textSize = 12f
-            lineSpacingExtra = dp(2).toFloat()
             setPadding(0, dp(12), 0, 0)
         })
         maintCard.addView(maintCol, FrameLayout.LayoutParams(MATCH, WRAP))
