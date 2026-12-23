@@ -104,4 +104,5 @@ android {
 dependencies {
     implementation(project(":terminal-view"))
     implementation("androidx.core:core:1.13.1")
+    implementation("com.google.android.material:material:1.12.0")
 }

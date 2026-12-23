@@ -11,19 +11,21 @@ import android.os.Build
 import android.widget.TextView
 import androidx.core.view.WindowCompat
 
-/** Colours shared by the native shell and the setup/startup screens. */
+/** Colours shared by the native Material shell and the setup/startup screens. */
 data class Palette(val dark: Boolean) {
-    val bg: Int = if (dark) 0xFF0B0D0E.toInt() else 0xFFF6F7F8.toInt()
-    val surface: Int = if (dark) 0xFF14181C.toInt() else 0xFFFFFFFF.toInt()
-    val surfaceAlt: Int = if (dark) 0xFF1B2025.toInt() else 0xFFF0F2F4.toInt()
-    val border: Int = if (dark) 0xFF262C31.toInt() else 0xFFD8DEE4.toInt()
-    val text: Int = if (dark) 0xFFE6EDF3.toInt() else 0xFF1F2328.toInt()
-    val muted: Int = if (dark) 0xFF8B949E.toInt() else 0xFF656D76.toInt()
-    val accent: Int = if (dark) 0xFF7EE787.toInt() else 0xFF1F883D.toInt()
-    val onAccent: Int = if (dark) 0xFF0B0D0E.toInt() else 0xFFFFFFFF.toInt()
-    val warning: Int = if (dark) 0xFFE3B341.toInt() else 0xFF9A6700.toInt()
-    val danger: Int = if (dark) 0xFFFF7B72.toInt() else 0xFFCF222E.toInt()
-    val onDanger: Int = if (dark) 0xFF0B0D0E.toInt() else 0xFFFFFFFF.toInt()
+    val bg: Int = if (dark) 0xFF0D1410.toInt() else 0xFFF3F7F4.toInt()
+    val surface: Int = if (dark) 0xFF16211B.toInt() else 0xFFFFFFFF.toInt()
+    val surfaceAlt: Int = if (dark) 0xFF202E26.toInt() else 0xFFE8F1EB.toInt()
+    val border: Int = if (dark) 0xFF2D4035.toInt() else 0xFFD0E0D5.toInt()
+    val text: Int = if (dark) 0xFFE7F1EA.toInt() else 0xFF15211A.toInt()
+    val muted: Int = if (dark) 0xFF9BB0A2.toInt() else 0xFF5A6D61.toInt()
+    val accent: Int = if (dark) 0xFF7EE787.toInt() else 0xFF197A46.toInt()
+    val onAccent: Int = if (dark) 0xFF06220E.toInt() else 0xFFFFFFFF.toInt()
+    val accentContainer: Int = if (dark) 0xFF1D3D2A.toInt() else 0xFFCDEFDA.toInt()
+    val onAccentContainer: Int = if (dark) 0xFFB9F5C9.toInt() else 0xFF052E18.toInt()
+    val warning: Int = if (dark) 0xFFE3B341.toInt() else 0xFF8A5A00.toInt()
+    val danger: Int = if (dark) 0xFFFFB4AB.toInt() else 0xFFB3261E.toInt()
+    val onDanger: Int = if (dark) 0xFF5C0A04.toInt() else 0xFFFFFFFF.toInt()
 }
 
 object ThemeStore {

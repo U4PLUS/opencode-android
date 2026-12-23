@@ -1,8 +1,8 @@
 package com.u4plus.opencode
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
@@ -30,6 +30,8 @@ import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.util.Locale
 
 /**
@@ -60,8 +62,8 @@ class BrowserShell(
     private val tabStrip: LinearLayout
     private val content: FrameLayout
     private val divider: View
-    private val plusButton: TextView
-    private val moreButton: TextView
+    private val plusButton: MaterialButton
+    private val moreButton: MaterialButton
     private val handler = Handler(Looper.getMainLooper())
     private val tabs = mutableListOf<Tab>()
     private var activeId = -1
@@ -220,13 +222,21 @@ class BrowserShell(
 
     // --------------------------------------------------------------- top bar
 
-    private fun iconButton(label: String, onClick: (View) -> Unit): TextView =
-        TextView(activity).apply {
+    private fun iconButton(label: String, onClick: (View) -> Unit): MaterialButton =
+        MaterialButton(activity).apply {
             text = label
             gravity = Gravity.CENTER
             setTextColor(palette.text)
             textSize = if (label == "⋯") 22f else 24f
-            background = ripple(Color.TRANSPARENT, activity.dp(20), withAlpha(palette.text, 28))
+            setCornerRadius(activity.dp(20))
+            insetTop = 0
+            insetBottom = 0
+            minWidth = 0
+            setPadding(activity.dp(8), 0, activity.dp(8), 0)
+            stateListAnimator = null
+            elevation = 0f
+            backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+            rippleColor = ColorStateList.valueOf(withAlpha(palette.text, 28))
             isClickable = true
             isFocusable = true
             setOnClickListener { onClick(this) }
@@ -355,7 +365,7 @@ class BrowserShell(
             setPadding(activity.dp(20), activity.dp(8), activity.dp(20), 0)
             addView(input, FrameLayout.LayoutParams(MATCH, WRAP))
         }
-        AlertDialog.Builder(activity)
+        MaterialAlertDialogBuilder(activity)
             .setTitle("输入网址")
             .setView(wrap)
             .setPositiveButton("打开") { _, _ -> openUrl(input.text.toString()) }
@@ -378,7 +388,7 @@ class BrowserShell(
             setPadding(activity.dp(20), activity.dp(8), activity.dp(20), 0)
             addView(input, FrameLayout.LayoutParams(MATCH, WRAP))
         }
-        AlertDialog.Builder(activity)
+        MaterialAlertDialogBuilder(activity)
             .setTitle("下载链接")
             .setMessage("输入文件直链，将保存到 /sdcard/Download/")
             .setView(wrap)
@@ -412,40 +422,27 @@ class BrowserShell(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val input = EditText(activity).apply {
-            hint = "输入网址或搜索"
-            setHintTextColor(palette.muted)
-            setTextColor(palette.text)
-            textSize = 14f
-            isSingleLine = true
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            imeOptions = EditorInfo.IME_ACTION_GO
-            background = rounded(palette.surfaceAlt, activity.dp(14), palette.border, activity.dp(1))
-            setPadding(activity.dp(14), activity.dp(10), activity.dp(14), activity.dp(10))
-            setOnEditorActionListener { _, actionId, _ ->
+        val input = activity.materialField(palette, "输入网址或搜索", uri = true).apply {
+            edit.textSize = 14f
+            edit.imeOptions = EditorInfo.IME_ACTION_GO
+            edit.setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == EditorInfo.IME_ACTION_GO) {
-                    openUrl(text.toString())
+                    openUrl(text())
                     true
                 } else {
                     false
                 }
             }
         }
-        inputRow.addView(input, LinearLayout.LayoutParams(0, WRAP, 1f))
-        val go = TextView(activity).apply {
-            text = "打开"
-            gravity = Gravity.CENTER
-            setTextColor(palette.onAccent)
-            textSize = 14f
-            background = ripple(palette.accent, activity.dp(14), withAlpha(palette.onAccent, 40))
-            setPadding(activity.dp(16), activity.dp(10), activity.dp(16), activity.dp(10))
-            setOnClickListener { openUrl(input.text.toString()) }
+        inputRow.addView(input.layout, LinearLayout.LayoutParams(0, WRAP, 1f))
+        val go = activity.materialButton("打开", palette, ButtonStyle.FILLED) {
+            openUrl(input.text())
         }
         inputRow.addView(go, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = activity.dp(8) })
         box.addView(inputRow, LinearLayout.LayoutParams(MATCH, WRAP))
 
         box.addView(
-            sectionLabel("快捷方式"),
+            activity.sectionTitle("快捷方式", palette),
             LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = activity.dp(24) }
         )
         box.addView(
@@ -464,15 +461,14 @@ class BrowserShell(
             },
             LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = activity.dp(10) }
         )
-        box.addView(activity.label("提示：标签最多 4 个；OpenCode 标签固定保留。", 12f, palette.muted).apply {
-            setPadding(0, activity.dp(20), 0, 0)
-        })
+        box.addView(
+            activity.label("提示：标签最多 4 个；OpenCode 标签固定保留。", 12f, palette.muted).apply {
+                setPadding(0, activity.dp(20), 0, 0)
+            }
+        )
         scroll.addView(box, ViewGroup.LayoutParams(MATCH, WRAP))
         return scroll
     }
-
-    private fun sectionLabel(text: String): TextView =
-        activity.label(text, 12f, palette.muted, true).apply { letterSpacing = 0.08f }
 
     private fun shortcut(
         mark: String,
@@ -481,18 +477,14 @@ class BrowserShell(
         markColor: Int,
         onClick: () -> Unit
     ): View {
+        val card = activity.materialCard(palette, radius = 20, padding = 14).apply {
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+        }
         val row = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(activity.dp(14), activity.dp(12), activity.dp(14), activity.dp(12))
-            background = ripple(
-                palette.surface,
-                activity.dp(16),
-                withAlpha(palette.text, 20),
-                palette.border,
-                activity.dp(1)
-            )
-            setOnClickListener { onClick() }
         }
         val badge = TextView(activity).apply {
             text = mark
@@ -512,7 +504,8 @@ class BrowserShell(
         })
         row.addView(text, LinearLayout.LayoutParams(0, WRAP, 1f))
         row.addView(activity.label("›", 22f, palette.muted))
-        return row
+        card.addView(row, FrameLayout.LayoutParams(MATCH, WRAP))
+        return card
     }
 
     // ---------------------------------------------------------------- webview

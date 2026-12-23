@@ -1,7 +1,6 @@
 package com.u4plus.opencode
 
 import android.content.Context
-import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.MotionEvent
@@ -13,7 +12,7 @@ import android.widget.TextView
  * Termux-style two-row key bar. Every key has the same width so the grid stays even,
  * and presses animate (scale + highlight) the way Termux's own extra-keys row does.
  */
-class ExtraKeysBar(context: Context) : LinearLayout(context) {
+class ExtraKeysBar(context: Context, private val palette: Palette) : LinearLayout(context) {
 
     interface Listener {
         fun onExtraKey(text: String)
@@ -42,18 +41,13 @@ class ExtraKeysBar(context: Context) : LinearLayout(context) {
     private enum class Toggle { CTRL, ALT, SHIFT }
 
     companion object {
-        private const val BG_BAR = 0xFF000000.toInt()
-        private const val BG_KEY = 0xFF1C1C1C.toInt()
-        private const val BG_KEY_ACTIVE = 0xFF2F4F3A.toInt()
-        private const val FG_KEY = 0xFFE6E6E6.toInt()
-        private const val FG_KEY_ACTIVE = 0xFF7EE787.toInt()
         private const val KEY_HEIGHT_DP = 40
         private const val GAP_DP = 3
     }
 
     init {
         orientation = VERTICAL
-        setBackgroundColor(BG_BAR)
+        setBackgroundColor(palette.surface)
         isFocusable = false
         isFocusableInTouchMode = false
         setPadding(dp(GAP_DP), dp(GAP_DP), dp(GAP_DP), dp(GAP_DP))
@@ -102,10 +96,10 @@ class ExtraKeysBar(context: Context) : LinearLayout(context) {
             text = key.label
             gravity = Gravity.CENTER
             textSize = 13f
-            setTextColor(FG_KEY)
+            setTextColor(palette.text)
             isFocusable = false
             isClickable = true
-            background = keyBackground(BG_KEY, FG_KEY)
+            background = keyBackground(palette.surfaceAlt, palette.border, palette.text)
             setOnTouchListener { v, event -> handleTouch(v, event, key) }
         }
         when (key.toggle) {
@@ -117,7 +111,7 @@ class ExtraKeysBar(context: Context) : LinearLayout(context) {
         return view
     }
 
-    private fun keyBackground(fill: Int, stroke: Int): GradientDrawable =
+    private fun keyBackground(fill: Int, stroke: Int, textColor: Int): GradientDrawable =
         GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(7).toFloat()
@@ -128,7 +122,7 @@ class ExtraKeysBar(context: Context) : LinearLayout(context) {
     private fun handleTouch(view: View, event: MotionEvent, key: Key): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                view.background = keyBackground(BG_KEY_ACTIVE, FG_KEY_ACTIVE)
+                view.background = keyBackground(palette.surfaceAlt, palette.border, palette.accent)
                 view.animate().scaleX(0.93f).scaleY(0.93f).setDuration(60).start()
             }
             MotionEvent.ACTION_UP -> {
@@ -147,21 +141,21 @@ class ExtraKeysBar(context: Context) : LinearLayout(context) {
 
     private fun releaseLook(view: View, key: Key) {
         view.animate().scaleX(1f).scaleY(1f).setDuration(60).start()
-        view.background = keyBackground(idleFill(key), idleText(key))
+        view.background = keyBackground(idleFill(key), palette.border, idleText(key))
     }
 
     private fun idleFill(key: Key): Int = when (key.toggle) {
-        Toggle.CTRL -> if (ctrlActive) BG_KEY_ACTIVE else BG_KEY
-        Toggle.ALT -> if (altActive) BG_KEY_ACTIVE else BG_KEY
-        Toggle.SHIFT -> if (shiftActive) BG_KEY_ACTIVE else BG_KEY
-        null -> BG_KEY
+        Toggle.CTRL -> if (ctrlActive) palette.surfaceAlt else palette.surface
+        Toggle.ALT -> if (altActive) palette.surfaceAlt else palette.surface
+        Toggle.SHIFT -> if (shiftActive) palette.surfaceAlt else palette.surface
+        null -> palette.surface
     }
 
     private fun idleText(key: Key): Int = when (key.toggle) {
-        Toggle.CTRL -> if (ctrlActive) FG_KEY_ACTIVE else FG_KEY
-        Toggle.ALT -> if (altActive) FG_KEY_ACTIVE else FG_KEY
-        Toggle.SHIFT -> if (shiftActive) FG_KEY_ACTIVE else FG_KEY
-        null -> FG_KEY
+        Toggle.CTRL -> if (ctrlActive) palette.accent else palette.text
+        Toggle.ALT -> if (altActive) palette.accent else palette.text
+        Toggle.SHIFT -> if (shiftActive) palette.accent else palette.text
+        null -> palette.text
     }
 
     private fun toggle(which: Toggle) {
@@ -186,10 +180,11 @@ class ExtraKeysBar(context: Context) : LinearLayout(context) {
 
     private fun styleToggle(view: TextView, active: Boolean) {
         view.background = keyBackground(
-            if (active) BG_KEY_ACTIVE else BG_KEY,
-            if (active) FG_KEY_ACTIVE else FG_KEY
+            if (active) palette.surfaceAlt else palette.surface,
+            palette.border,
+            if (active) palette.accent else palette.text
         )
-        view.setTextColor(if (active) FG_KEY_ACTIVE else FG_KEY)
+        view.setTextColor(if (active) palette.accent else palette.text)
     }
 
     fun readCtrl(): Boolean = ctrlActive

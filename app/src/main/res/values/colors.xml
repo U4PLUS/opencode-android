@@ -1,4 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#131010</color>
+
+    <!-- Material 3 color roles (light) -->
+    <color name="background">#F3F7F4</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="surface_variant">#E8F1EB</color>
+    <color name="on_surface">#15211A</color>
+    <color name="on_surface_variant">#5A6D61</color>
+    <color name="primary">#197A46</color>
+    <color name="on_primary">#FFFFFF</color>
+    <color name="primary_container">#CDEFDA</color>
+    <color name="on_primary_container">#052E18</color>
+    <color name="secondary">#3D6B54</color>
+    <color name="on_secondary">#FFFFFF</color>
+    <color name="secondary_container">#D3E8DB</color>
+    <color name="on_secondary_container">#102B1D</color>
+    <color name="error">#B3261E</color>
+    <color name="on_error">#FFFFFF</color>
+    <color name="outline">#7A8F81</color>
+    <color name="outline_variant">#D0E0D5</color>
 </resources>

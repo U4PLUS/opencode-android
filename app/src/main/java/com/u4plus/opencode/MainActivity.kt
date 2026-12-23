@@ -2,7 +2,6 @@ package com.u4plus.opencode
 
 import android.Manifest
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -30,8 +29,6 @@ import android.webkit.MimeTypeMap
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Button
-import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -39,6 +36,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.termux.terminal.TerminalEmulator
 import com.termux.terminal.TerminalSession
 import com.termux.terminal.TerminalSessionClient
@@ -82,7 +80,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             setBackgroundColor(palette.bg)
         }
         content = FrameLayout(this).apply { setBackgroundColor(palette.bg) }
-        extraKeys = ExtraKeysBar(this).apply {
+        extraKeys = ExtraKeysBar(this, Palette(ThemeStore.isDark(this))).apply {
             visibility = View.GONE
             listener = this@MainActivity
         }
@@ -151,17 +149,6 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
-    private fun passwordField(palette: Palette, hintText: String): EditText = EditText(this).apply {
-        hint = hintText
-        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-        setTextColor(palette.text)
-        setHintTextColor(palette.muted)
-        textSize = 14f
-        isSingleLine = true
-        setPadding(dp(14), dp(12), dp(14), dp(12))
-        background = rounded(palette.surfaceAlt, dp(14), palette.border, dp(1))
-    }
-
     // ---------------------------------------------------------------- setup screen
 
     private fun showSetup() {
@@ -181,59 +168,52 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
         val center = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dp(20), dp(28), dp(20), dp(28))
+            setPadding(dp(20), dp(32), dp(20), dp(32))
         }
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(22), dp(24), dp(22), dp(22))
-            background = rounded(palette.surface, dp(22), palette.border, dp(1))
-        }
-        card.addView(TextView(this).apply {
+        val card = materialCard(palette, radius = 28, padding = 24)
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(brandBadge("O", palette, 60), LinearLayout.LayoutParams(dp(60), dp(60)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+        })
+        col.addView(TextView(this).apply {
             text = "OpenCode"
-            setTextColor(palette.accent)
-            textSize = 28f
-            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(palette.text)
+            textSize = 26f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             gravity = Gravity.CENTER
+            setPadding(0, dp(14), 0, 0)
         })
-        card.addView(TextView(this).apply {
-            text = "OpenCode for Android"
+        col.addView(TextView(this).apply {
+            text = "Android 客户端"
             setTextColor(palette.muted)
-            textSize = 12f
+            textSize = 13f
             gravity = Gravity.CENTER
-            setPadding(0, dp(4), 0, dp(18))
+            setPadding(0, dp(3), 0, dp(20))
         })
-        card.addView(TextView(this).apply {
-            text = "首次使用请设定 OpenCode 服务密码。\n远程访问时使用：账号 opencode + 该密码。"
+        col.addView(TextView(this).apply {
+            text = "首次使用请设置 OpenCode 服务密码。\n远程访问账号固定为 opencode。"
             setTextColor(palette.text)
             textSize = 14f
             gravity = Gravity.CENTER
+            lineSpacingExtra = dp(3).toFloat()
         })
-        val p1 = passwordField(palette, "设定密码（至少 4 位）")
-        val p2 = passwordField(palette, "再次输入确认")
-        card.addView(p1, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(18) })
-        card.addView(p2, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) })
+        val p1 = materialField(palette, "设定密码（至少 4 位）", password = true)
+        val p2 = materialField(palette, "再次输入确认", password = true)
+        col.addView(p1.layout, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(20) })
+        col.addView(p2.layout, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(12) })
 
-        card.addView(TextView(this).apply {
-            text = "设置密码并启动"
-            gravity = Gravity.CENTER
-            setTextColor(palette.onAccent)
-            textSize = 15f
-            setTypeface(typeface, Typeface.BOLD)
-            setPadding(dp(14), dp(13), dp(14), dp(13))
-            background = ripple(palette.accent, dp(14), withAlpha(palette.onAccent, 40))
-            isClickable = true
-            isFocusable = true
-            setOnClickListener {
-                val a = p1.text.toString()
-                val b = p2.text.toString()
+        col.addView(
+            materialButton("设置密码并启动", palette) {
+                val a = p1.text()
+                val b = p2.text()
                 if (a != a.trim()) {
-                    Toast.makeText(this@MainActivity, "密码首尾不能有空格", Toast.LENGTH_SHORT).show(); return@setOnClickListener
+                    Toast.makeText(this@MainActivity, "密码首尾不能有空格", Toast.LENGTH_SHORT).show(); return@materialButton
                 }
                 if (a.length < 4) {
-                    Toast.makeText(this@MainActivity, "密码至少 4 位", Toast.LENGTH_SHORT).show(); return@setOnClickListener
+                    Toast.makeText(this@MainActivity, "密码至少 4 位", Toast.LENGTH_SHORT).show(); return@materialButton
                 }
                 if (a != b) {
-                    Toast.makeText(this@MainActivity, "两次输入不一致", Toast.LENGTH_SHORT).show(); return@setOnClickListener
+                    Toast.makeText(this@MainActivity, "两次输入不一致", Toast.LENGTH_SHORT).show(); return@materialButton
                 }
                 val finishSetup = {
                     Installer.setPassword(this@MainActivity, a)
@@ -245,15 +225,18 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
                 } else {
                     chooseWorkspace { ok -> if (ok) finishSetup() }
                 }
-            }
-        }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(16) })
-        card.addView(TextView(this).apply {
-            text = "密码只保存在本机；之后可在右上角 ⋯ → 设置 中修改并重启服务。\n工作区位置可在首次启动时选择，之后也能在设置中更改。"
+            },
+            LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(20) }
+        )
+        col.addView(TextView(this).apply {
+            text = "密码只保存在本机，可在设置中修改。\n工作区位置可在首次启动时选择，之后也能在设置中更改。"
             setTextColor(palette.muted)
             textSize = 12f
             gravity = Gravity.CENTER
-            setPadding(0, dp(12), 0, 0)
+            lineSpacingExtra = dp(2).toFloat()
+            setPadding(0, dp(14), 0, 0)
         })
+        card.addView(col, FrameLayout.LayoutParams(MATCH, WRAP))
         center.addView(card, LinearLayout.LayoutParams(MATCH, WRAP))
         scroll.addView(center, ViewGroup.LayoutParams(MATCH, MATCH))
         setScreen(scroll, false)
@@ -265,7 +248,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
     private fun chooseWorkspace(onDone: (Boolean) -> Unit) {
         val defaultPath = Installer.displayPath(Installer.defaultWorkDir())
         val current = Installer.displayWorkDir(this)
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle("选择工作区位置")
             .setMessage(
                 "项目文件保存在哪里？\n\n" +
@@ -289,27 +272,22 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
 
     private fun showWorkspaceInputDialog(onDone: (Boolean) -> Unit) {
         val palette = Palette(ThemeStore.isDark(this))
-        val input = EditText(this).apply {
-            setText(Installer.displayWorkDir(this@MainActivity))
-            hint = "/sdcard/opencode"
-            setHintTextColor(palette.muted)
-            setTextColor(palette.text)
-            textSize = 14f
-            isSingleLine = true
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = rounded(palette.surfaceAlt, dp(12), palette.border, dp(1))
-        }
+        val field = materialField(
+            palette,
+            "工作区路径",
+            initial = Installer.displayWorkDir(this@MainActivity),
+            uri = true
+        )
         val wrap = FrameLayout(this).apply {
-            setPadding(dp(20), dp(8), dp(20), 0)
-            addView(input, FrameLayout.LayoutParams(MATCH, WRAP))
+            setPadding(dp(24), dp(12), dp(24), 0)
+            addView(field.layout, FrameLayout.LayoutParams(MATCH, WRAP))
         }
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle("自定义工作区位置")
             .setMessage("请输入 /sdcard 下的文件夹路径，例如 /sdcard/opencode 或 /sdcard/projects/work。目录不存在会自动创建。")
             .setView(wrap)
             .setPositiveButton("确定") { _, _ ->
-                val raw = input.text.toString()
+                val raw = field.text()
                 requestStoragePermission {
                     val ok = try {
                         val dir = Installer.setWorkDir(this, raw)
@@ -346,53 +324,39 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
         val center = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dp(20), dp(28), dp(20), dp(28))
+            setPadding(dp(20), dp(32), dp(20), dp(32))
         }
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(22), dp(24), dp(22), dp(22))
-            background = rounded(palette.surface, dp(22), palette.border, dp(1))
-        }
-        card.addView(TextView(this).apply {
-            text = "需要存储权限"
-            setTextColor(palette.accent)
-            textSize = 22f
-            setTypeface(typeface, Typeface.BOLD)
-            gravity = Gravity.CENTER
+        val card = materialCard(palette, radius = 28, padding = 24)
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(brandBadge("存", palette, 60), LinearLayout.LayoutParams(dp(60), dp(60)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
         })
-        card.addView(TextView(this).apply {
-            text = "OpenCode 需要访问内部存储来创建工作区（${Installer.displayWorkDir(this@MainActivity)}）并保存下载文件。\n\n授权后会自动继续启动；如果系统不再弹出授权窗口，请打开系统设置手动开启。"
+        col.addView(TextView(this).apply {
+            text = "需要存储权限"
             setTextColor(palette.text)
+            textSize = 22f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(16), 0, 0)
+        })
+        col.addView(TextView(this).apply {
+            text = "OpenCode 需要访问内部存储来创建工作区（${Installer.displayWorkDir(this@MainActivity)}）并保存下载文件。\n\n授权后会自动继续启动；如果系统不再弹出授权窗口，请打开系统设置手动开启。"
+            setTextColor(palette.muted)
             textSize = 14f
             gravity = Gravity.CENTER
-            setPadding(0, dp(14), 0, dp(18))
+            lineSpacingExtra = dp(3).toFloat()
+            setPadding(0, dp(12), 0, dp(22))
         })
-        card.addView(TextView(this).apply {
-            text = "授予存储权限"
-            gravity = Gravity.CENTER
-            setTextColor(palette.onAccent)
-            textSize = 15f
-            setTypeface(typeface, Typeface.BOLD)
-            setPadding(dp(14), dp(13), dp(14), dp(13))
-            background = ripple(palette.accent, dp(14), withAlpha(palette.onAccent, 40))
-            isClickable = true
-            isFocusable = true
-            setOnClickListener {
+        col.addView(
+            materialButton("授予存储权限", palette) {
                 requestStoragePermission {
                     if (hasStoragePermission()) beginProvisioning()
                 }
-            }
-        }, LinearLayout.LayoutParams(MATCH, WRAP))
-        card.addView(TextView(this).apply {
-            text = "打开系统设置"
-            gravity = Gravity.CENTER
-            setTextColor(palette.text)
-            textSize = 14f
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = ripple(palette.surfaceAlt, dp(14), withAlpha(palette.text, 24), palette.border, dp(1))
-            isClickable = true
-            isFocusable = true
-            setOnClickListener {
+            },
+            LinearLayout.LayoutParams(MATCH, WRAP)
+        )
+        col.addView(
+            materialButton("打开系统设置", palette, ButtonStyle.OUTLINED) {
                 runCatching {
                     startActivity(
                         Intent(
@@ -401,8 +365,10 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
                         )
                     )
                 }
-            }
-        }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) })
+            },
+            LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) }
+        )
+        card.addView(col, FrameLayout.LayoutParams(MATCH, WRAP))
         center.addView(card, LinearLayout.LayoutParams(MATCH, WRAP))
         scroll.addView(center, ViewGroup.LayoutParams(MATCH, MATCH))
         setScreen(scroll, false)
@@ -423,47 +389,53 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
         val palette = Palette(ThemeStore.isDark(this))
         applyBars(palette)
         val screenRoot = FrameLayout(this).apply { setBackgroundColor(palette.bg) }
-        val card = LinearLayout(this).apply {
+        val card = materialCard(palette, radius = 28, padding = 24)
+        val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(22), dp(24), dp(22), dp(22))
-            background = rounded(palette.surface, dp(22), palette.border, dp(1))
         }
-        card.addView(TextView(this).apply {
+        col.addView(brandBadge("O", palette, 56), LinearLayout.LayoutParams(dp(56), dp(56)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+        })
+        col.addView(TextView(this).apply {
             text = "OpenCode"
-            setTextColor(palette.accent)
-            textSize = 28f
-            setTypeface(typeface, Typeface.BOLD)
-            gravity = Gravity.CENTER
-        })
-        card.addView(TextView(this).apply {
-            text = "启动中"
             setTextColor(palette.text)
-            textSize = 16f
-            setTypeface(typeface, Typeface.BOLD)
+            textSize = 22f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             gravity = Gravity.CENTER
-            setPadding(0, dp(10), 0, dp(14))
+            setPadding(0, dp(14), 0, 0)
         })
-        card.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+        col.addView(TextView(this).apply {
+            text = "正在启动本地服务"
+            setTextColor(palette.muted)
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setPadding(0, dp(3), 0, dp(22))
+        })
+        col.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             isIndeterminate = true
             indeterminateTintList = ColorStateList.valueOf(palette.accent)
+            trackTintList = ColorStateList.valueOf(withAlpha(palette.accent, 40))
         }, LinearLayout.LayoutParams(MATCH, WRAP))
         val tv = TextView(this).apply {
             this.text = message
             setTextColor(palette.text)
             textSize = 14f
             gravity = Gravity.CENTER
-            setPadding(0, dp(16), 0, dp(6))
-            minHeight = dp(40)
+            lineSpacingExtra = dp(2).toFloat()
+            setPadding(0, dp(18), 0, dp(4))
+            minHeight = dp(44)
         }
         statusLabel = tv
-        card.addView(tv, LinearLayout.LayoutParams(MATCH, WRAP))
-        card.addView(TextView(this).apply {
-            text = "启动中界面会保持显示；超过 40 秒仍未就绪或启动失败会弹出选项。"
+        col.addView(tv, LinearLayout.LayoutParams(MATCH, WRAP))
+        col.addView(TextView(this).apply {
+            text = "启动期间请保持应用在前台；超过 40 秒仍未就绪或失败时会弹出处理选项。"
             setTextColor(palette.muted)
             textSize = 12f
             gravity = Gravity.CENTER
+            lineSpacingExtra = dp(2).toFloat()
         })
+        card.addView(col, FrameLayout.LayoutParams(MATCH, WRAP))
         screenRoot.addView(card, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER).apply {
             setMargins(dp(20), 0, dp(20), 0)
         })
@@ -572,7 +544,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
     private fun showFailure(reason: String) {
         if (isFinishing || isDestroyed) return
         showStarting("启动失败：$reason")
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle("OpenCode 启动失败")
             .setMessage("$reason\n\n请选择：重置容器（清空 Alpine 与 OpenCode，重新初始化）或打开终端排查。")
             .setCancelable(false)
@@ -643,40 +615,38 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
         }
         val center = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(20), dp(28), dp(20), dp(28))
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(16), dp(24), dp(16), dp(28))
         }
-        val card = LinearLayout(this).apply {
+
+        // Header row
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), dp(4), dp(6), dp(4))
+        }
+        header.addView(brandBadge("S", palette, 44), LinearLayout.LayoutParams(dp(44), dp(44)))
+        val headerText = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(22), dp(24), dp(22), dp(22))
-            background = rounded(palette.surface, dp(22), palette.border, dp(1))
+            setPadding(dp(12), 0, 0, 0)
         }
-        card.addView(TextView(this).apply {
+        headerText.addView(TextView(this).apply {
             text = "设置"
-            setTextColor(palette.accent)
+            setTextColor(palette.text)
             textSize = 24f
-            setTypeface(typeface, Typeface.BOLD)
-            gravity = Gravity.CENTER
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         })
-        card.addView(TextView(this).apply {
-            text = "修改服务密码、重启服务或重置容器。"
+        headerText.addView(TextView(this).apply {
+            text = "服务、工作区与容器"
             setTextColor(palette.muted)
             textSize = 12f
-            gravity = Gravity.CENTER
-            setPadding(0, dp(6), 0, dp(16))
+            setPadding(0, dp(2), 0, 0)
         })
-        card.addView(TextView(this).apply {
-            text = "密码用于 WebView 自动登录和远程访问（账号 opencode）。修改后会重启 OpenCode 服务，容器数据不受影响。"
-            setTextColor(palette.text)
-            textSize = 14f
-            gravity = Gravity.CENTER
-        })
+        header.addView(headerText, LinearLayout.LayoutParams(WRAP, WRAP))
+        center.addView(header, LinearLayout.LayoutParams(MATCH, WRAP))
 
-        // Masked credentials card: shows account and masked password, tap to copy the password only.
-        val credentials = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(12))
-            background = ripple(palette.surfaceAlt, dp(16), withAlpha(palette.text, 24), palette.border, dp(1))
+        // 1. Credentials card (tap to copy password)
+        val credentialsCard = materialCard(palette, radius = 24, padding = 18).apply {
             isClickable = true
             isFocusable = true
             setOnClickListener {
@@ -685,152 +655,134 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
                 Toast.makeText(this@MainActivity, "已复制密码", Toast.LENGTH_SHORT).show()
             }
         }
-        credentials.addView(TextView(this).apply {
-            text = "远程访问凭据"
-            setTextColor(palette.muted)
-            textSize = 11f
-            setTypeface(typeface, Typeface.BOLD)
-        })
-        fun credentialRow(label: String, value: String) {
+        val credCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        credCol.addView(sectionTitle("远程访问凭据（点击复制密码）", palette))
+        fun credentialRow(label: String, value: String, mono: Boolean = false) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(6), 0, 0)
+                setPadding(0, dp(8), 0, 0)
             }
             row.addView(TextView(this).apply {
                 text = label
                 setTextColor(palette.muted)
                 textSize = 13f
-                layoutParams = LinearLayout.LayoutParams(dp(48), WRAP)
+                layoutParams = LinearLayout.LayoutParams(dp(52), WRAP)
             })
             row.addView(TextView(this).apply {
                 text = value
                 setTextColor(palette.text)
-                textSize = 14f
-                setTypeface(typeface, Typeface.BOLD)
+                textSize = 15f
+                typeface = Typeface.create(
+                    if (mono) "monospace" else "sans-serif-medium",
+                    Typeface.BOLD
+                )
             })
-            credentials.addView(row, LinearLayout.LayoutParams(MATCH, WRAP))
+            credCol.addView(row, LinearLayout.LayoutParams(MATCH, WRAP))
         }
         credentialRow("账号", "opencode")
         credentialRow("密码", "••••••••")
-        credentials.addView(TextView(this).apply {
-            text = "点击复制密码"
-            setTextColor(palette.accent)
-            textSize = 11f
-            setPadding(0, dp(8), 0, 0)
-        })
-        card.addView(credentials, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(14) })
+        credentialsCard.addView(credCol, FrameLayout.LayoutParams(MATCH, WRAP))
+        center.addView(credentialsCard, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(16) })
 
-        val workspaceBox = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(13), dp(16), dp(12))
-            background = rounded(palette.surfaceAlt, dp(16), palette.border, dp(1))
-        }
-        workspaceBox.addView(TextView(this).apply {
-            text = "工作区位置"
-            setTextColor(palette.muted)
-            textSize = 11f
-            setTypeface(typeface, Typeface.BOLD)
-        })
-        workspaceBox.addView(TextView(this).apply {
+        // 2. Workspace card
+        val workspaceCard = materialCard(palette, radius = 24, padding = 18)
+        val wsCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        wsCol.addView(sectionTitle("工作区位置", palette))
+        wsCol.addView(TextView(this).apply {
             text = Installer.displayWorkDir(this@MainActivity)
             setTextColor(palette.text)
-            textSize = 14f
-            setTypeface(typeface, Typeface.BOLD)
-            setPadding(0, dp(4), 0, 0)
-        })
-        workspaceBox.addView(TextView(this).apply {
-            text = "更改工作区位置"
-            setTextColor(palette.accent)
-            textSize = 13f
+            textSize = 15f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setPadding(0, dp(8), 0, 0)
-            isClickable = true
-            isFocusable = true
-            setOnClickListener {
+        })
+        wsCol.addView(TextView(this).apply {
+            text = "项目文件会显示在容器内对应的 /sdcard 路径下。"
+            setTextColor(palette.muted)
+            textSize = 12f
+            lineSpacingExtra = dp(2).toFloat()
+            setPadding(0, dp(4), 0, dp(12))
+        })
+        wsCol.addView(
+            materialButton("更改工作区位置", palette, ButtonStyle.TONAL) {
                 chooseWorkspace { ok ->
                     if (ok) restartServer("正在切换工作区并重启服务…")
                 }
-            }
+            },
+            LinearLayout.LayoutParams(MATCH, WRAP)
+        )
+        workspaceCard.addView(wsCol, FrameLayout.LayoutParams(MATCH, WRAP))
+        center.addView(workspaceCard, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(12) })
+
+        // 3. Password card
+        val passwordCard = materialCard(palette, radius = 24, padding = 18)
+        val pwCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        pwCol.addView(sectionTitle("服务密码", palette))
+        pwCol.addView(TextView(this).apply {
+            text = "用于 WebView 自动登录和远程访问（账号 opencode）。修改后会重启服务，容器数据不受影响。"
+            setTextColor(palette.muted)
+            textSize = 12f
+            lineSpacingExtra = dp(2).toFloat()
+            setPadding(0, dp(8), 0, dp(14))
         })
-        card.addView(workspaceBox, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) })
-
-        val p1 = passwordField(palette, "新密码（至少 4 位）")
-        val p2 = passwordField(palette, "再次输入新密码")
-        card.addView(p1, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(18) })
-        card.addView(p2, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) })
-
-        card.addView(TextView(this).apply {
-            text = "保存密码并重启服务"
-            gravity = Gravity.CENTER
-            setTextColor(palette.onAccent)
-            textSize = 15f
-            setTypeface(typeface, Typeface.BOLD)
-            setPadding(dp(14), dp(13), dp(14), dp(13))
-            background = ripple(palette.accent, dp(14), withAlpha(palette.onAccent, 40))
-            isClickable = true
-            isFocusable = true
-            setOnClickListener {
-                val a = p1.text.toString()
-                val b = p2.text.toString()
+        val p1 = materialField(palette, "新密码（至少 4 位）", password = true)
+        val p2 = materialField(palette, "再次输入新密码", password = true)
+        pwCol.addView(p1.layout, LinearLayout.LayoutParams(MATCH, WRAP))
+        pwCol.addView(p2.layout, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(12) })
+        pwCol.addView(
+            materialButton("保存密码并重启服务", palette) {
+                val a = p1.text()
+                val b = p2.text()
                 if (a != a.trim()) {
-                    Toast.makeText(this@MainActivity, "密码首尾不能有空格", Toast.LENGTH_SHORT).show(); return@setOnClickListener
+                    Toast.makeText(this@MainActivity, "密码首尾不能有空格", Toast.LENGTH_SHORT).show(); return@materialButton
                 }
                 if (a.length < 4) {
-                    Toast.makeText(this@MainActivity, "密码至少 4 位", Toast.LENGTH_SHORT).show(); return@setOnClickListener
+                    Toast.makeText(this@MainActivity, "密码至少 4 位", Toast.LENGTH_SHORT).show(); return@materialButton
                 }
                 if (a != b) {
-                    Toast.makeText(this@MainActivity, "两次输入不一致", Toast.LENGTH_SHORT).show(); return@setOnClickListener
+                    Toast.makeText(this@MainActivity, "两次输入不一致", Toast.LENGTH_SHORT).show(); return@materialButton
                 }
                 Installer.setPassword(this@MainActivity, a)
                 password = a
                 restartServer("正在应用新密码并重启服务…")
-            }
-        }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(16) })
+            },
+            LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(16) }
+        )
+        passwordCard.addView(pwCol, FrameLayout.LayoutParams(MATCH, WRAP))
+        center.addView(passwordCard, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(12) })
 
-        card.addView(TextView(this).apply {
-            text = "仅重启 OpenCode 服务"
-            gravity = Gravity.CENTER
-            setTextColor(palette.text)
-            textSize = 14f
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = ripple(palette.surfaceAlt, dp(14), withAlpha(palette.text, 24), palette.border, dp(1))
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { restartServer("正在重启 OpenCode 服务…") }
-        }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) })
-
-        card.addView(TextView(this).apply {
-            text = "重置容器"
-            gravity = Gravity.CENTER
-            setTextColor(palette.danger)
-            textSize = 14f
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = ripple(palette.surfaceAlt, dp(14), withAlpha(palette.danger, 24), palette.border, dp(1))
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { confirmResetContainer() }
-        }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) })
-
-        card.addView(TextView(this).apply {
-            text = "返回"
-            gravity = Gravity.CENTER
-            setTextColor(palette.muted)
-            textSize = 14f
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = ripple(Color.TRANSPARENT, dp(14), withAlpha(palette.text, 24))
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { closeSettings() }
-        }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(6) })
-
-        card.addView(TextView(this).apply {
-            text = "重置容器会删除 Alpine 环境与 OpenCode 程序并重新下载/解压；\n密码与 ${Installer.displayWorkDir(this@MainActivity)} 项目文件夹保留。"
+        // 4. Container maintenance card
+        val maintCard = materialCard(palette, radius = 24, padding = 18)
+        val maintCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        maintCol.addView(sectionTitle("容器维护", palette))
+        maintCol.addView(
+            materialButton("仅重启 OpenCode 服务", palette, ButtonStyle.OUTLINED) {
+                restartServer("正在重启 OpenCode 服务…")
+            },
+            LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(12) }
+        )
+        val resetButton = materialButton("重置容器", palette, ButtonStyle.OUTLINED) {
+            confirmResetContainer()
+        }.apply { setTextColor(palette.danger) }
+        maintCol.addView(
+            resetButton,
+            LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) }
+        )
+        maintCol.addView(TextView(this).apply {
+            text = "重置会删除 Alpine 环境与 OpenCode 程序并重新下载/解压；密码与 ${Installer.displayWorkDir(this@MainActivity)} 项目文件夹保留。"
             setTextColor(palette.muted)
             textSize = 12f
-            gravity = Gravity.CENTER
-            setPadding(0, dp(8), 0, 0)
+            lineSpacingExtra = dp(2).toFloat()
+            setPadding(0, dp(12), 0, 0)
         })
-        center.addView(card, LinearLayout.LayoutParams(MATCH, WRAP))
+        maintCard.addView(maintCol, FrameLayout.LayoutParams(MATCH, WRAP))
+        center.addView(maintCard, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(12) })
+
+        center.addView(
+            materialButton("返回浏览器", palette, ButtonStyle.TEXT) { closeSettings() },
+            LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) }
+        )
+
         scroll.addView(center, ViewGroup.LayoutParams(MATCH, MATCH))
         setScreen(scroll, false)
     }
@@ -845,7 +797,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             Toast.makeText(this, "正在处理，请稍候", Toast.LENGTH_SHORT).show()
             return
         }
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle("重置容器")
             .setMessage(
                 "将删除 Alpine 运行环境与 OpenCode 程序/二进制文件，然后重新下载或解压。\n" +
@@ -1008,7 +960,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
     }
 
     private fun promptUpdate(info: UpdateChecker.UpdateInfo) {
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle("发现新版本")
             .setMessage(
                 "当前版本 ${BuildConfig.APP_VERSION_NAME}（build ${BuildConfig.APP_VERSION_CODE}）\n" +
@@ -1028,21 +980,24 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             return
         }
         apk.delete()
+        val palette = Palette(ThemeStore.isDark(this))
         val bar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
+            progressTintList = ColorStateList.valueOf(palette.accent)
+            progressBackgroundTintList = ColorStateList.valueOf(withAlpha(palette.accent, 40))
         }
         val label = TextView(this).apply {
             text = "0%"
-            setTextColor(Color.parseColor("#CCCCCC"))
+            setTextColor(palette.text)
             textSize = 13f
         }
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(16), dp(24), dp(8))
+            setPadding(dp(24), dp(10), dp(24), dp(4))
             addView(label, LinearLayout.LayoutParams(MATCH, WRAP))
-            addView(bar, LinearLayout.LayoutParams(MATCH, WRAP))
+            addView(bar, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) })
         }
-        val dialog = AlertDialog.Builder(this)
+        val dialog = MaterialAlertDialogBuilder(this)
             .setTitle("正在下载更新")
             .setView(box)
             .setCancelable(false)
@@ -1140,7 +1095,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             if (!usedLabels.add(label)) label = "${ext.label}（${ext.packageName}）"
             labels.add(label)
         }
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle("选择下载方式")
             .setMessage(url)
             .setItems(labels.toTypedArray()) { _, which ->
@@ -1192,27 +1147,33 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
                 .getMimeTypeFromExtension(dest.extension.lowercase(Locale.ROOT))
             ?: "*/*"
 
+        val palette = Palette(ThemeStore.isDark(this))
         val bar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
+            progressTintList = ColorStateList.valueOf(palette.accent)
+            progressBackgroundTintList = ColorStateList.valueOf(withAlpha(palette.accent, 40))
         }
         val nameLabel = TextView(this).apply {
             text = dest.name
-            setTextColor(Color.parseColor("#CCCCCC"))
-            textSize = 13f
+            setTextColor(palette.text)
+            textSize = 14f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
         }
         val label = TextView(this).apply {
             text = "准备下载…"
-            setTextColor(Color.parseColor("#CCCCCC"))
+            setTextColor(palette.muted)
             textSize = 13f
         }
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(16), dp(24), dp(8))
+            setPadding(dp(24), dp(10), dp(24), dp(4))
             addView(nameLabel, LinearLayout.LayoutParams(MATCH, WRAP))
-            addView(label, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(6) })
-            addView(bar, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(6) })
+            addView(label, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(4) })
+            addView(bar, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) })
         }
-        val dialog = AlertDialog.Builder(this)
+        val dialog = MaterialAlertDialogBuilder(this)
             .setTitle("正在下载")
             .setView(box)
             .setCancelable(false)
@@ -1261,7 +1222,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
         } else {
             "${(file.length() + 1023) / 1024} KB"
         }
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle("下载完成")
             .setMessage("已保存到：\n${Installer.displayPath(file)}\n\n大小：$sizeText")
             .setPositiveButton("打开") { _, _ -> openDownloadedFile(file, mimeType) }
@@ -1295,7 +1256,7 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
     private fun showRemoteDialog() {
         val ips = lanAddresses()
         val msg = if (ips.isEmpty()) "（未检测到局域网地址）" else ips.joinToString("\n") { "http://$it:4096" }
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle("远程访问")
             .setMessage(msg)
             .setPositiveButton("复制") { _, _ ->
@@ -1331,22 +1292,16 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(palette.surface)
-            setPadding(dp(10), dp(4), dp(4), dp(4))
+            setPadding(dp(6), dp(6), dp(6), dp(6))
         }
-        bar.addView(TextView(this).apply {
-            text = "‹ 终端 · 返回"
-            setTextColor(palette.accent)
-            textSize = 14f
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-            setOnClickListener { returnFromTerminal() }
-        }, LinearLayout.LayoutParams(0, WRAP, 1f))
-        bar.addView(TextView(this).apply {
-            text = "重置容器"
-            setTextColor(palette.danger)
-            textSize = 14f
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-            setOnClickListener { confirmResetContainer() }
-        })
+        val backBtn = materialButton("‹ 终端 · 返回", palette, ButtonStyle.TEXT) {
+            returnFromTerminal()
+        }.apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL }
+        bar.addView(backBtn, LinearLayout.LayoutParams(0, WRAP, 1f))
+        val resetBtn = materialButton("重置容器", palette, ButtonStyle.TEXT) {
+            confirmResetContainer()
+        }.apply { setTextColor(palette.danger) }
+        bar.addView(resetBtn, LinearLayout.LayoutParams(WRAP, WRAP))
         column.addView(bar, LinearLayout.LayoutParams(MATCH, WRAP))
         column.addView(view, LinearLayout.LayoutParams(MATCH, 0, 1f))
         terminalView = view
