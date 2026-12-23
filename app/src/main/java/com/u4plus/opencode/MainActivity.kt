@@ -65,10 +65,6 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
     private var pendingStorageAction: (() -> Unit)? = null
     private var storageRequestInFlight = false
 
-    private companion object {
-        const val REQUEST_STORAGE = 1
-    }
-
     /** Native interaction layers, from top (foreground) to bottom. */
     private enum class Layer { SETUP, STARTING, PERMISSION, BROWSER, SETTINGS, TERMINAL }
     private var layer = Layer.SETUP
@@ -1544,5 +1540,6 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
     companion object {
         private const val MATCH = LinearLayout.LayoutParams.MATCH_PARENT
         private const val WRAP = LinearLayout.LayoutParams.WRAP_CONTENT
+        private const val REQUEST_STORAGE = 1
     }
 }
