@@ -20,6 +20,5 @@
         <item name="colorOutlineVariant">@color/outline_variant</item>
         <item name="colorError">@color/error</item>
         <item name="colorOnError">@color/on_error</item>
-        <item name="android:windowLightStatusBar">true</item>
     </style>
 </resources>

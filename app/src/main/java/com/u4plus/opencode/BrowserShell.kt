@@ -10,7 +10,6 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
-import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
@@ -22,7 +21,6 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -351,49 +349,35 @@ class BrowserShell(
     }
 
     private fun showUrlDialog() {
-        val input = EditText(activity).apply {
-            hint = "https://example.com"
-            setHintTextColor(palette.muted)
-            setTextColor(palette.text)
-            textSize = 14f
-            isSingleLine = true
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            setPadding(activity.dp(12), activity.dp(10), activity.dp(12), activity.dp(10))
-            background = rounded(palette.surfaceAlt, activity.dp(12), palette.border, activity.dp(1))
+        val field = activity.materialField(palette, "https://example.com", uri = true).apply {
+            edit.textSize = 14f
         }
         val wrap = FrameLayout(activity).apply {
-            setPadding(activity.dp(20), activity.dp(8), activity.dp(20), 0)
-            addView(input, FrameLayout.LayoutParams(MATCH, WRAP))
+            setPadding(activity.dp(24), activity.dp(12), activity.dp(24), 0)
+            addView(field.layout, FrameLayout.LayoutParams(MATCH, WRAP))
         }
         MaterialAlertDialogBuilder(activity)
             .setTitle("输入网址")
             .setView(wrap)
-            .setPositiveButton("打开") { _, _ -> openUrl(input.text.toString()) }
+            .setPositiveButton("打开") { _, _ -> openUrl(field.text()) }
             .setNegativeButton("取消", null)
             .show()
     }
 
     private fun showDownloadDialog() {
-        val input = EditText(activity).apply {
-            hint = "https://example.com/file.zip"
-            setHintTextColor(palette.muted)
-            setTextColor(palette.text)
-            textSize = 14f
-            isSingleLine = true
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            setPadding(activity.dp(12), activity.dp(10), activity.dp(12), activity.dp(10))
-            background = rounded(palette.surfaceAlt, activity.dp(12), palette.border, activity.dp(1))
+        val field = activity.materialField(palette, "https://example.com/file.zip", uri = true).apply {
+            edit.textSize = 14f
         }
         val wrap = FrameLayout(activity).apply {
-            setPadding(activity.dp(20), activity.dp(8), activity.dp(20), 0)
-            addView(input, FrameLayout.LayoutParams(MATCH, WRAP))
+            setPadding(activity.dp(24), activity.dp(12), activity.dp(24), 0)
+            addView(field.layout, FrameLayout.LayoutParams(MATCH, WRAP))
         }
         MaterialAlertDialogBuilder(activity)
             .setTitle("下载链接")
             .setMessage("输入文件直链，将保存到 /sdcard/Download/")
             .setView(wrap)
             .setPositiveButton("下载") { _, _ ->
-                val text = input.text.toString().trim()
+                val text = field.text().trim()
                 val target = if (text.contains("://")) text else if (text.isNotBlank()) "https://$text" else ""
                 if (!target.startsWith("http://", true) && !target.startsWith("https://", true)) {
                     Toast.makeText(activity, "请输入 http/https 下载链接", Toast.LENGTH_SHORT).show()
