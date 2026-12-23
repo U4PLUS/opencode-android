@@ -193,7 +193,6 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             setTextColor(palette.text)
             textSize = 14f
             gravity = Gravity.CENTER
-            lineSpacingExtra = dp(3).toFloat()
             setPadding(0, dp(3), 0, dp(20))
         })
         val p1 = materialField(palette, "设定密码（至少 4 位）", password = true)
@@ -343,7 +342,6 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             setTextColor(palette.muted)
             textSize = 14f
             gravity = Gravity.CENTER
-            lineSpacingExtra = dp(3).toFloat()
             setPadding(0, dp(12), 0, dp(22))
         })
         col.addView(
@@ -421,7 +419,6 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             setTextColor(palette.text)
             textSize = 14f
             gravity = Gravity.CENTER
-            lineSpacingExtra = dp(2).toFloat()
             setPadding(0, dp(18), 0, dp(4))
             minHeight = dp(44)
         }
@@ -699,7 +696,6 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             text = "项目文件会显示在容器内对应的 /sdcard 路径下。"
             setTextColor(palette.muted)
             textSize = 12f
-            lineSpacingExtra = dp(2).toFloat()
             setPadding(0, dp(4), 0, dp(12))
         })
         wsCol.addView(
