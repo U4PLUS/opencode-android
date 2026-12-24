@@ -94,6 +94,11 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
         )
         setContentView(root)
+        if (Build.VERSION.SDK_INT >= 33) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT
+            ) { handleBackPressed() }
+        }
         applyBars(palette)
         // Track IME visibility so a tap can reopen the keyboard without toggling it away.
         root.viewTreeObserver.addOnGlobalLayoutListener {
@@ -620,6 +625,11 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
         }
 
         // Header row
+        val backTop = materialButton("‹ 返回", palette, ButtonStyle.TEXT) { closeSettings() }
+        center.addView(
+            backTop,
+            LinearLayout.LayoutParams(WRAP, WRAP).apply { gravity = Gravity.START }
+        )
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1092,14 +1102,43 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             if (!usedLabels.add(label)) label = "${ext.label}（${ext.packageName}）"
             labels.add(label)
         }
-        MaterialAlertDialogBuilder(this)
+        val palette = ThemeStore.palette(this)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(4), dp(24), dp(8))
+        }
+        content.addView(TextView(this).apply {
+            text = url
+            setTextColor(palette.muted)
+            textSize = 12f
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+        })
+        val actions = ArrayList<com.google.android.material.button.MaterialButton>()
+        labels.forEachIndexed { index, label ->
+            val button = materialButton(label, palette, ButtonStyle.TONAL) {}.apply {
+                setOnClickListener(null)
+            }
+            actions.add(button)
+            content.addView(
+                button,
+                LinearLayout.LayoutParams(MATCH, WRAP).apply {
+                    topMargin = dp(if (index == 0) 14 else 8)
+                }
+            )
+        }
+        val dialog = MaterialAlertDialogBuilder(this)
             .setTitle("选择下载方式")
-            .setMessage(url)
-            .setItems(labels.toTypedArray()) { _, which ->
-                if (which == 0) {
+            .setView(content)
+            .setNegativeButton("取消", null)
+            .create()
+        actions.forEachIndexed { index, button ->
+            button.setOnClickListener {
+                dialog.dismiss()
+                if (index == 0) {
                     startBuiltInDownload(url, userAgent, contentDisposition, mimeType)
                 } else {
-                    val ext = external[which - 1]
+                    val ext = external[index - 1]
                     if (!DownloadSupport.launchExternal(this, ext.packageName, url)) {
                         Toast.makeText(
                             this,
@@ -1110,8 +1149,8 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
                     }
                 }
             }
-            .setNegativeButton("取消", null)
-            .show()
+        }
+        dialog.show()
     }
 
     private fun startBuiltInDownload(
@@ -1311,7 +1350,12 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
         view.postDelayed({ requestKeyboard() }, 350)
     }
 
-    override fun onBackPressed() {
+    private var lastBackHandledAt = 0L
+
+    private fun handleBackPressed() {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastBackHandledAt < 150L) return
+        lastBackHandledAt = now
         when (layer) {
             Layer.SETTINGS -> {
                 closeSettings()
@@ -1327,6 +1371,20 @@ class MainActivity : Activity(), TerminalViewClient, TerminalSessionClient, Extr
             Layer.STARTING, Layer.SETUP, Layer.PERMISSION -> {}
         }
         moveTaskToBack(true)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_BACK &&
+            (layer == Layer.SETTINGS || layer == Layer.TERMINAL)
+        ) {
+            if (event.action == KeyEvent.ACTION_UP) handleBackPressed()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onBackPressed() {
+        handleBackPressed()
     }
 
     override fun onRequestPermissionsResult(
